@@ -27,7 +27,7 @@ toml = "1.0"
 rink-core = { version = "0.9", features = ["bundle-files"] }
 clap = { version = "4", features = ["derive", "env"] }
 gtk4 = "0.11"
-gtk4-layer-shell = "0.8"
+gtk4-layer-shell = "0.9"
 async-channel = "2"
 include_dir = "0.7"
 ureq = { version = "3", features = ["json"] }
