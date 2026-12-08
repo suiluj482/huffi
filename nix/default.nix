@@ -3,6 +3,7 @@
 , pkg-config
 , makeBinaryWrapper
 , wrapGAppsHook4
+, aws-lc
 , wayland
 , wayland-protocols
 , libxkbcommon
@@ -31,6 +32,7 @@ rustPlatform.buildRustPackage rec {
   ];
 
   buildInputs = [
+    aws-lc
     wayland
     wayland-protocols
     libxkbcommon
