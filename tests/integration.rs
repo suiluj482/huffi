@@ -277,8 +277,8 @@ fn unicode_prefix_is_gated_on_the_colon() {
     // The provider hands over every row and the engine ranks them: the row
     // whose CLDR name is exactly what was typed comes first.
     let top = results.first().expect("a row for ':snowman'");
-    assert_eq!(top.title, "☃️");
-    assert_eq!(top.subtitle.as_deref(), Some("snowman"));
+    assert_eq!(top.title, "snowman");
+    assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "☃\u{fe0f}"));
     assert!(top.combined > 0.0, "a named row has to survive scoring");
 
     // Nothing after the prefix is a placeholder, not an empty list. Other
@@ -310,7 +310,8 @@ fn unicode_code_point_query_reaches_the_results() {
     let (prefix, results, _total) = engine.query(":u+1f600");
     assert_eq!(prefix.as_deref(), Some(":"));
     let top = results.first().expect("a row for ':u+1f600'");
-    assert_eq!(top.title, "😀");
+    assert_eq!(top.title, "grinning face");
+    assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "😀"));
     assert!(top.combined > 0.0);
 }
 
@@ -368,7 +369,7 @@ fn unicode_select_copies_and_then_ranks_first() {
     assert!(!before.is_empty(), "expected a row for ':bee'");
     let target = before
         .iter()
-        .find(|r| r.title == "🐝")
+        .find(|r| matches!(&r.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "🐝"))
         .expect("the honeybee emoji");
 
     // The test engine runs dry, so the action is asserted rather than carried

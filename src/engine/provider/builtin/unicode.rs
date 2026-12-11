@@ -193,8 +193,9 @@ impl CharactersBuilder {
         let code_point = format!("u+{:x}", ch as u32);
 
         self.rows.push(
-            entry(id.clone(), display.clone())
-                .subtitle(name)
+            entry(id.clone(), name.clone())
+                .subtitle(code_point.clone())
+                .icon_glyph(display.clone())
                 .clipboard(display)
                 .history_key(id)
                 .set_query_keeping_prefix(code_point)
@@ -283,10 +284,14 @@ impl Characters {
             rows.iter()
                 .map(|row| {
                     let row = &self.rows[*row as usize];
-                    let (id, display) = (&row.id, &row.title);
-                    let name = row.subtitle.as_deref().unwrap_or_default();
-                    entry(id.clone(), display.clone())
-                        .subtitle(name)
+                    let (id, name) = (&row.id, &row.title);
+                    let display = match &row.icon {
+                        Some(crate::engine::provider::Icon::Glyph(glyph)) => glyph.clone(),
+                        _ => name.clone(),
+                    };
+                    entry(id.clone(), name.clone())
+                        .subtitle(format!("u+{number}"))
+                        .icon_glyph(display)
                         .clipboard(number.clone())
                         .history_key(id.clone())
                         .set_query_keeping_prefix(name.to_lowercase())
@@ -317,8 +322,9 @@ fn unindexed_character_hit(code: u32) -> Vec<Entry> {
     let number = format!("{code:x}");
     let id = format!("unicode-{number}");
     vec![
-        entry(id.clone(), ch.to_string())
-            .subtitle(name.clone())
+        entry(id.clone(), name.clone())
+            .subtitle(format!("u+{number}"))
+            .icon_glyph(ch.to_string())
             .clipboard(number)
             .history_key(id)
             .set_query_keeping_prefix(name.to_lowercase())
@@ -408,6 +414,15 @@ mod tests {
         rows.iter().map(|row| row.title.as_str()).collect()
     }
 
+    fn glyphs(rows: &[Entry]) -> Vec<&str> {
+        rows.iter()
+            .map(|row| match &row.icon {
+                Some(crate::engine::provider::Icon::Glyph(glyph)) => glyph.as_str(),
+                other => panic!("expected glyph icon, got {other:?}"),
+            })
+            .collect()
+    }
+
     fn field_texts(row: &Entry) -> Vec<&str> {
         match &row.rank {
             Rank::MatchFields(fields) => fields.iter().map(|f| f.text.as_str()).collect(),
@@ -464,24 +479,32 @@ mod tests {
     #[test]
     fn a_code_point_query_answers_with_that_character() {
         let mut provider = provider();
-        assert_eq!(titles(&query(&mut provider, "2603")), vec!["☃️"]);
-        assert_eq!(titles(&query(&mut provider, "u+1f600")), vec!["😀"]);
-        assert_eq!(titles(&query(&mut provider, "U+1F600")), vec!["😀"]);
+        let snowman = query(&mut provider, "2603");
+        assert_eq!(titles(&snowman), vec!["snowman"]);
+        assert_eq!(glyphs(&snowman), vec!["☃️"]);
+        let grin = query(&mut provider, "u+1f600");
+        assert_eq!(titles(&grin), vec!["grinning face"]);
+        assert_eq!(glyphs(&grin), vec!["😀"]);
+        let grin_upper = query(&mut provider, "U+1F600");
+        assert_eq!(titles(&grin_upper), vec!["grinning face"]);
+        assert_eq!(glyphs(&grin_upper), vec!["😀"]);
     }
 
     /// `0x` is the spelling every other tool prints, so it is read too.
     #[test]
     fn a_code_point_query_reads_the_0x_prefix() {
         let mut provider = provider();
-        assert_eq!(titles(&query(&mut provider, "0x2603")), vec!["☃️"]);
-        assert_eq!(titles(&query(&mut provider, "0X1F600")), vec!["😀"]);
+        assert_eq!(glyphs(&query(&mut provider, "0x2603")), vec!["☃️"]);
+        assert_eq!(glyphs(&query(&mut provider, "0X1F600")), vec!["😀"]);
     }
 
     /// The CJK names are left out of the index, so this is the only way to
     /// reach 一 by name.
     #[test]
     fn a_code_point_query_reaches_a_character_the_names_leave_out() {
-        assert_eq!(titles(&query(&mut provider(), "4e00")), vec!["一"]);
+        let rows = query(&mut provider(), "4e00");
+        assert_eq!(glyphs(&rows), vec!["一"]);
+        assert_eq!(titles(&rows), vec!["CJK UNIFIED IDEOGRAPH-4E00"]);
     }
 
     #[test]
@@ -525,7 +548,7 @@ mod tests {
             "u+a7",
             "the suggestion must parse back as a code point"
         );
-        assert_eq!(titles(&query(&mut provider(), "u+a7")), vec!["§"]);
+        assert_eq!(glyphs(&query(&mut provider(), "u+a7")), vec!["§"]);
     }
 
     #[test]
@@ -543,7 +566,7 @@ mod tests {
             panic!("expected a clipboard action, got {:?}", rows[0].action);
         };
         assert_eq!(value, "2603");
-        assert_eq!(rows[0].title, "☃️", "the character is still shown");
+        assert_eq!(glyphs(&rows), vec!["☃️"], "the character is still shown");
         assert_eq!(suggestion(&rows[0]), "snowman");
     }
 
@@ -605,11 +628,11 @@ mod tests {
     /// sequence is the one worth pasting.
     #[test]
     fn an_emoji_stands_in_for_the_character_it_is_built_from() {
-        assert_eq!(titles(&query(&mut provider(), "2603")), vec!["☃️"]);
+        assert_eq!(glyphs(&query(&mut provider(), "2603")), vec!["☃️"]);
         let rows = characters()
             .rows
             .iter()
-            .filter(|row| row.title == "☃")
+            .filter(|row| matches!(&row.icon, Some(crate::engine::provider::Icon::Glyph(g)) if g == "☃"))
             .count();
         assert_eq!(rows, 0, "the bare character is not a row of its own");
     }
@@ -639,6 +662,7 @@ mod tests {
     #[test]
     fn a_row_matches_its_name_and_every_shortcode() {
         let row = row_for(characters(), '😀');
+        assert_eq!(row.title, "grinning face");
         assert_eq!(field_texts(row), vec!["grinning face", "grinning", "1f600"]);
     }
 
@@ -655,14 +679,9 @@ mod tests {
         assert!(
             !rows
                 .iter()
-                .any(|row| row.subtitle.as_deref() == Some("CJK UNIFIED IDEOGRAPH-4E00"))
+                .any(|row| row.title == "CJK UNIFIED IDEOGRAPH-4E00")
         );
-        assert!(!rows.iter().any(|row| {
-            row.subtitle
-                .as_deref()
-                .unwrap_or_default()
-                .starts_with("HANGUL")
-        }));
+        assert!(!rows.iter().any(|row| row.title.starts_with("HANGUL")));
     }
 
     #[test]
