@@ -281,21 +281,16 @@ fn unicode_prefix_is_gated_on_the_colon() {
     assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "☃\u{fe0f}"));
     assert!(top.combined > 0.0, "a named row has to survive scoring");
 
-    // Nothing after the prefix is a placeholder, not an empty list. Other
-    // providers still answer an empty query, so this counts the rows that came
-    // from the Unicode provider.
+    // An empty prefixed query returns the full unicode set (no placeholder row).
     let (_prefix, results, _total) = engine.query(":");
-    let unicode: Vec<_> = results
+    let unicode_count = results
         .iter()
         .filter(|r| r.provider_id == "unicode")
-        .collect();
-    assert_eq!(
-        unicode.len(),
-        1,
-        "expected just the placeholder: {unicode:?}"
+        .count();
+    assert!(
+        unicode_count > 1000,
+        "expected full unicode set, got {unicode_count} rows"
     );
-    assert_eq!(unicode[0].id, "unicode-placeholder");
-    assert_eq!(unicode[0].title, "Search unicode characters");
 
     // Without the prefix the provider stays out of it entirely.
     let (prefix, _results, _total) = engine.query("snowman");

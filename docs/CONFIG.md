@@ -149,6 +149,14 @@ weight_name         = 1.0
 weight_shortcode    = 1.3
 weight_codepoint    = 0.6
 
+[engine.provider.builtin.nerdfont]
+# Nerd Font icon search. Default trigger is `%` (prefix-only). Searches the
+# full checked-in Nerd Fonts v3 glyph map by icon name or code point and
+# copies the selected glyph to the clipboard.
+enabled = true
+prefixes = ["%"]
+prefix_only = true
+
 [engine.provider.builtin.files]
 # Trigger prefix `/` opens the live directory browser. Because `/` also starts
 # every path, everything before the last `/` is an extended prefix — a path,

@@ -9,8 +9,9 @@ use crate::engine::scoring::history::{KnownHistory, QueryHistory};
 use super::config::{ProviderConfig, ProviderOverride, default_target_prefix};
 use super::{
     ActionsProvider, AiProvider, CalculatorProvider, CliphistProvider, DesktopEntryProvider, Entry,
-    FilesProvider, Generation, HandleContext, HomeAssistantProvider, InitContext, NixRunProvider,
-    Provider, ProviderMeta, ProviderResult, QueryContext, RunnerProvider, UnicodeProvider,
+    FilesProvider, Generation, HandleContext, HomeAssistantProvider, InitContext, NerdfontProvider,
+    NixRunProvider, Provider, ProviderMeta, ProviderResult, QueryContext, RunnerProvider,
+    UnicodeProvider,
 };
 
 /// A batch of entries to be fuzzy-scored against a single query.
@@ -125,6 +126,7 @@ impl ProviderCollection {
         collection.add_provider(Box::new(CalculatorProvider::new()))?;
         collection.add_provider(Box::new(NixRunProvider::new()))?;
         collection.add_provider(Box::new(UnicodeProvider::new()))?;
+        collection.add_provider(Box::new(NerdfontProvider::new()))?;
         collection.add_provider(Box::new(RunnerProvider::new()))?;
         collection.add_provider(Box::new(CliphistProvider::new()))?;
         collection.add_provider(Box::new(FilesProvider::new()))?;

@@ -15,6 +15,7 @@
 //! | [`ProvidersProvider`] | `\` prefix | registered providers — list them, then `\<id> ` to scope to one |
 //! | [`NixRunProvider`] | `!` prefix | `nix run nixpkgs#<name>` — nixpkgs packages from `nix search` |
 //! | [`UnicodeProvider`] | `:` prefix | `unicode_names2`, `emojis` — characters by name, shortcode, or code point |
+//! | [`NerdfontProvider`] | `%` prefix | Nerd Fonts glyph map — icons by name or code point |
 //! | [`FilesProvider`] | `/` for live listing; history always | the filesystem — a directory's children, with history-driven rows |
 //! | [`AiProvider`] | `?` prefix | OpenAI-compatible chat completion (defaults to local Ollama) — type a prompt, append the trigger suffix to send |
 //! | [`HomeAssistantProvider`] | `#` prefix | Home Assistant WebSocket API — entities from `get_states`, updated on `state_changed` events |
@@ -413,8 +414,8 @@ impl ProviderMetaBuilder {
 pub use action::{Action, ExecMode, split_command};
 pub use builtin::{
     ActionsProvider, AiProvider, CalculatorProvider, CliphistProvider, DesktopEntryProvider,
-    FilesProvider, HomeAssistantProvider, MetaProvider, NixRunProvider, ProvidersProvider,
-    RunnerProvider, TestProvider, UnicodeProvider,
+    FilesProvider, HomeAssistantProvider, MetaProvider, NerdfontProvider, NixRunProvider,
+    ProvidersProvider, RunnerProvider, TestProvider, UnicodeProvider,
 };
 pub use collection::ProviderCollection;
 pub use collection::{PreprocessedQuery, QueryGroup, matches_prefix, matches_query};

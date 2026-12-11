@@ -14,9 +14,6 @@ use crate::engine::provider::{
 /// Trigger prefix: `:snowman` copies ☃ to the clipboard.
 const PREFIX: &str = ":";
 
-/// Id of the one row shown while nothing has been typed after the prefix.
-const PLACEHOLDER_ID: &str = "unicode-placeholder";
-
 /// Per-provider tuning knobs. When provided via
 /// `[engine.provider.builtin.unicode.extra]`, the fields are parsed from the
 /// arbitrary extra config, mirroring [`super::DesktopConfig`].
@@ -103,9 +100,6 @@ impl Provider for UnicodeProvider {
         let Some(characters) = &self.characters else {
             return Arc::from([]);
         };
-        if ctx.query.is_empty() {
-            return Arc::from([placeholder()]);
-        }
         if let Some(hits) = characters.code_point_query(ctx.query) {
             return Arc::from(hits);
         }
@@ -365,14 +359,6 @@ fn strip_code_point_prefix(query: &str) -> Option<&str> {
     query.strip_prefix('0')?.strip_prefix(['x', 'X'])
 }
 
-/// The one row shown when the prefix is typed and nothing after it: without it
-/// the window is empty, and nothing says what the prefix does.
-fn placeholder() -> Entry {
-    entry(PLACEHOLDER_ID, "Search unicode characters")
-        .subtitle("a name, a shortcode, or a code point")
-        .score(1.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,14 +438,10 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_query_offers_a_placeholder() {
-        let rows = query(&mut provider(), "");
-        assert_eq!(titles(&rows), vec!["Search unicode characters"]);
-        assert_eq!(rows[0].id, PLACEHOLDER_ID);
-        assert_eq!(
-            rows[0].subtitle.as_deref(),
-            Some("a name, a shortcode, or a code point")
-        );
+    fn an_empty_query_returns_the_full_set() {
+        let mut provider = provider();
+        let rows = query(&mut provider, "");
+        assert_eq!(rows.len(), characters().rows.len());
     }
 
     /// A name query is the engine's work: every row is handed over, and the
