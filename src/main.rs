@@ -42,6 +42,10 @@ struct SpawnArgs {
     #[arg(long, env = "HUFFI_DRY_RUN")]
     dry_run: bool,
 
+    /// Print provider debug output (for example Home Assistant events)
+    #[arg(long, env = "HUFFI_DEBUG")]
+    debug: bool,
+
     /// Quit any running instance and take over its control socket
     #[arg(long)]
     reload: bool,
@@ -227,7 +231,8 @@ fn spawn_instance(
         return Ok(());
     };
 
-    let mut engine = Engine::new_with_config(&data_dir, spawn.dry_run, &config.engine)?;
+    let mut engine =
+        Engine::new_with_config(&data_dir, spawn.dry_run, spawn.debug, &config.engine)?;
     engine.add_provider(Box::new(huffi::engine::provider::MetaProvider::new(
         &control_socket,
         &data_dir,
@@ -313,10 +318,11 @@ mod tests {
 
     #[test]
     fn bare_flags_default_to_show() {
-        let (cli, _) = parse(&["huffi", "-q", "fire", "--dry-run"]);
+        let (cli, _) = parse(&["huffi", "-q", "fire", "--dry-run", "--debug"]);
         assert!(cli.command.is_none());
         assert_eq!(cli.spawn.query.as_deref(), Some("fire"));
         assert!(cli.spawn.dry_run);
+        assert!(cli.spawn.debug);
     }
 
     #[test]
@@ -377,13 +383,18 @@ mod tests {
 
     #[test]
     fn env_provides_data_and_dry_run() {
-        for (key, val) in [("HUFFI_DATA", "/env/data"), ("HUFFI_DRY_RUN", "true")] {
+        for (key, val) in [
+            ("HUFFI_DATA", "/env/data"),
+            ("HUFFI_DRY_RUN", "true"),
+            ("HUFFI_DEBUG", "true"),
+        ] {
             unsafe { std::env::set_var(key, val) };
         }
         let (cli, matches) = parse(&["huffi", "preload"]);
         unsafe {
             std::env::remove_var("HUFFI_DATA");
             std::env::remove_var("HUFFI_DRY_RUN");
+            std::env::remove_var("HUFFI_DEBUG");
         }
 
         assert_eq!(
@@ -391,6 +402,7 @@ mod tests {
             Some(std::path::Path::new("/env/data"))
         );
         assert!(cli.spawn.dry_run);
+        assert!(cli.spawn.debug);
         assert!(!any_spawn_flag_on_cli(&matches));
     }
 

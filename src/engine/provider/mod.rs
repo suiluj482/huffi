@@ -15,8 +15,10 @@
 //! | [`ProvidersProvider`] | `\` prefix | registered providers — list them, then `\<id> ` to scope to one |
 //! | [`NixRunProvider`] | `!` prefix | `nix run nixpkgs#<name>` — nixpkgs packages from `nix search` |
 //! | [`UnicodeProvider`] | `:` prefix | `unicode_names2`, `emojis` — characters by name, shortcode, or code point |
+//! | [`NerdfontProvider`] | `%` prefix | Nerd Fonts glyph map — icons by name or code point |
 //! | [`FilesProvider`] | `/` for live listing; history always | the filesystem — a directory's children, with history-driven rows |
 //! | [`AiProvider`] | `?` prefix | OpenAI-compatible chat completion (defaults to local Ollama) — type a prompt, append the trigger suffix to send |
+//! | [`HomeAssistantProvider`] | `#` prefix | Home Assistant WebSocket API — entities from `get_states`, updated on `state_changed` events |
 //!
 //! # Writing a provider
 //!
@@ -136,6 +138,8 @@ pub struct InitContext<'a> {
     /// Arbitrary per-provider config from `[engine.provider.builtin.<id>.extra]`.
     /// `None` when the user did not set an `extra` section for this provider.
     pub extra: Option<serde_json::Value>,
+    /// Whether provider debug output is enabled for this run.
+    pub debug: bool,
 }
 
 /// Where in the app's lifetime a [`Provider::query`] call is happening.
@@ -410,8 +414,8 @@ impl ProviderMetaBuilder {
 pub use action::{Action, ExecMode, split_command};
 pub use builtin::{
     ActionsProvider, AiProvider, CalculatorProvider, CliphistProvider, DesktopEntryProvider,
-    FilesProvider, MetaProvider, NixRunProvider, ProvidersProvider, RunnerProvider, TestProvider,
-    UnicodeProvider,
+    FilesProvider, HomeAssistantProvider, MetaProvider, NerdfontProvider, NixRunProvider,
+    ProvidersProvider, RunnerProvider, TestProvider, UnicodeProvider,
 };
 pub use collection::ProviderCollection;
 pub use collection::{PreprocessedQuery, QueryGroup, matches_prefix, matches_query};

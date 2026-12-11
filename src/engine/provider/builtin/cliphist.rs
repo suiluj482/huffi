@@ -268,6 +268,7 @@ mod tests {
         provider.init(InitContext {
             data_dir: &std::env::temp_dir(),
             extra: Some(serde_json::json!({ "max_entries": 42 })),
+            debug: false,
         });
         assert_eq!(provider.config.max_entries, 42);
     }

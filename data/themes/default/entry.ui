@@ -9,7 +9,8 @@
                             and `provider-<id>-<variant>`)
     clickable     GtkBox  – click target; receives the pointer cursor and a
                             click controller which selects / double-click submits
-    icon          GtkImage – entry icon (pixel size is set from [ui].icon_size)
+    icon          GtkBox  – icon slot (size reserved from [ui].icon_size); the
+                            renderer inserts a GtkImage or a glyph label
     title-area    GtkBox  – holds the title (and optional subtitle)
     title         GtkLabel – primary label
     subtitle      GtkLabel – secondary label; shown only when the entry has one
@@ -47,8 +48,11 @@
         <property name="hexpand">true</property>
         <property name="valign">center</property>
         <child>
-          <object class="GtkImage" id="icon">
-            <property name="pixel-size">24</property>
+          <object class="GtkBox" id="icon">
+            <property name="width-request">24</property>
+            <property name="height-request">24</property>
+            <property name="valign">center</property>
+            <property name="halign">center</property>
           </object>
         </child>
         <child>

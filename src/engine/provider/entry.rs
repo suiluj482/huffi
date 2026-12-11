@@ -69,6 +69,8 @@ pub enum Icon {
     Name(String),
     /// An explicit path to an icon file (e.g. a PNG or SVG).
     Path(PathBuf),
+    /// A Unicode glyph to render as an icon (for example a Nerd Font symbol).
+    Glyph(String),
 }
 
 impl From<&str> for Icon {
@@ -238,6 +240,23 @@ impl EntryBuilder {
     /// Set the icon to an explicit file path (PNG or SVG).
     pub fn icon_path(mut self, path: impl AsRef<Path>) -> Self {
         self.icon = Some(Icon::Path(path.as_ref().to_owned()));
+        self
+    }
+
+    /// Set the icon to a Unicode glyph.
+    pub fn icon_glyph(mut self, glyph: impl Into<String>) -> Self {
+        self.icon = Some(Icon::Glyph(glyph.into()));
+        self
+    }
+
+    /// Resolve a Nerd Font icon name and set it as a glyph icon.
+    ///
+    /// Accepts canonical Nerd Font names (e.g. `md-lightbulb`) and also MDI
+    /// names (`mdi:lightbulb`) via the shared resolver. Unknown names leave the
+    /// icon unset.
+    pub fn icon_nerdfont(mut self, name: impl AsRef<str>) -> Self {
+        self.icon =
+            crate::utils::nerdfont::resolve(name.as_ref()).map(|ch| Icon::Glyph(ch.to_string()));
         self
     }
 

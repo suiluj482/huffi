@@ -766,6 +766,8 @@ mod tests {
             p.init(InitContext {
                 data_dir: Path::new("/tmp"),
                 extra: None,
+
+                debug: false,
             }),
             ProviderResult::Ok
         ));
@@ -1230,6 +1232,8 @@ mod tests {
             p.init(InitContext {
                 data_dir: Path::new("/tmp"),
                 extra: None,
+
+                debug: false,
             }),
             ProviderResult::Other(_)
         ));
@@ -1250,9 +1254,10 @@ mod tests {
                     "openers": [{
                         "name": "code",
                         "command": ["code"],
-                        "icon": "vscode",
-                    }],
+                        "icon": "vscode"
+                    }]
                 })),
+                debug: false,
             }),
             ProviderResult::Ok
         ));
@@ -1271,6 +1276,7 @@ mod tests {
             p.init(InitContext {
                 data_dir: Path::new("/tmp"),
                 extra: Some(serde_json::json!({ "show_hidden": "yes please" })),
+                debug: false,
             }),
             ProviderResult::Config {
                 critical: false,
@@ -1670,6 +1676,7 @@ mod tests {
                         { "name": "broken", "command": [] }
                     ],
                 })),
+                debug: false,
             }),
             ProviderResult::Ok
         ));

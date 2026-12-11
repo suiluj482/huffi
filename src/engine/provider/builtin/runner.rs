@@ -443,6 +443,8 @@ mod tests {
         let result = p.init(InitContext {
             data_dir: std::path::Path::new("/tmp"),
             extra: Some(extra),
+
+            debug: false,
         });
         assert!(matches!(result, ProviderResult::Ok));
         let titles: Vec<&str> = p.corpus.iter().map(|e| e.title.as_str()).collect();
@@ -456,6 +458,8 @@ mod tests {
         let result = p.init(InitContext {
             data_dir: std::path::Path::new("/tmp"),
             extra: Some(extra),
+
+            debug: false,
         });
         assert!(matches!(
             result,

@@ -183,7 +183,7 @@ fn exclusive_prefix_hands_the_query_to_its_providers_only() {
             config.provider.exclusive_prefixes = vec!["=".into()];
         }
         let mut engine =
-            Engine::new_with_config(&dir, true, &config).expect("engine failed to open");
+            Engine::new_with_config(&dir, true, false, &config).expect("engine failed to open");
         engine
             .add_provider(Box::new(TestProvider::new("shared", shared_row())))
             .expect("shared provider");
@@ -277,25 +277,20 @@ fn unicode_prefix_is_gated_on_the_colon() {
     // The provider hands over every row and the engine ranks them: the row
     // whose CLDR name is exactly what was typed comes first.
     let top = results.first().expect("a row for ':snowman'");
-    assert_eq!(top.title, "☃️");
-    assert_eq!(top.subtitle.as_deref(), Some("snowman"));
+    assert_eq!(top.title, "snowman");
+    assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "☃\u{fe0f}"));
     assert!(top.combined > 0.0, "a named row has to survive scoring");
 
-    // Nothing after the prefix is a placeholder, not an empty list. Other
-    // providers still answer an empty query, so this counts the rows that came
-    // from the Unicode provider.
+    // An empty prefixed query returns the full unicode set (no placeholder row).
     let (_prefix, results, _total) = engine.query(":");
-    let unicode: Vec<_> = results
+    let unicode_count = results
         .iter()
         .filter(|r| r.provider_id == "unicode")
-        .collect();
-    assert_eq!(
-        unicode.len(),
-        1,
-        "expected just the placeholder: {unicode:?}"
+        .count();
+    assert!(
+        unicode_count > 1000,
+        "expected full unicode set, got {unicode_count} rows"
     );
-    assert_eq!(unicode[0].id, "unicode-placeholder");
-    assert_eq!(unicode[0].title, "Search unicode characters");
 
     // Without the prefix the provider stays out of it entirely.
     let (prefix, _results, _total) = engine.query("snowman");
@@ -310,7 +305,8 @@ fn unicode_code_point_query_reaches_the_results() {
     let (prefix, results, _total) = engine.query(":u+1f600");
     assert_eq!(prefix.as_deref(), Some(":"));
     let top = results.first().expect("a row for ':u+1f600'");
-    assert_eq!(top.title, "😀");
+    assert_eq!(top.title, "grinning face");
+    assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "😀"));
     assert!(top.combined > 0.0);
 }
 
@@ -331,7 +327,8 @@ fn unicode_suggestions_follow_a_prefix_override() {
             ..Default::default()
         },
     );
-    let mut engine = Engine::new_with_config(&dir, true, &config).expect("engine failed to open");
+    let mut engine =
+        Engine::new_with_config(&dir, true, false, &config).expect("engine failed to open");
 
     // A name row suggests its code point, and the override's prefix is the one
     // that ends up in front of it.
@@ -367,7 +364,7 @@ fn unicode_select_copies_and_then_ranks_first() {
     assert!(!before.is_empty(), "expected a row for ':bee'");
     let target = before
         .iter()
-        .find(|r| r.title == "🐝")
+        .find(|r| matches!(&r.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "🐝"))
         .expect("the honeybee emoji");
 
     // The test engine runs dry, so the action is asserted rather than carried
@@ -419,7 +416,8 @@ fn actions_provider_serves_configured_entries() {
             ..Default::default()
         },
     );
-    let mut engine = Engine::new_with_config(&dir, true, &config).expect("engine failed to open");
+    let mut engine =
+        Engine::new_with_config(&dir, true, false, &config).expect("engine failed to open");
 
     // The keyword is what reaches the matcher: nothing else about the row
     // says "sleep".
@@ -479,7 +477,8 @@ fn files_provider_lists_and_descends() {
         },
     );
     let data_dir = root.join("data");
-    let mut engine = Engine::new_with_config(&data_dir, true, &config).expect("engine failed");
+    let mut engine =
+        Engine::new_with_config(&data_dir, true, false, &config).expect("engine failed");
 
     // `/su` narrows the listing of `root` to the directory whose name
     // matches; a file that does not match is filtered out by the engine.
@@ -607,7 +606,8 @@ fn files_provider_offers_open_with_variants() {
         },
     );
     let data_dir = root.join("data");
-    let mut engine = Engine::new_with_config(&data_dir, true, &config).expect("engine failed");
+    let mut engine =
+        Engine::new_with_config(&data_dir, true, false, &config).expect("engine failed");
 
     let files_titles = |engine: &mut Engine| -> Vec<String> {
         let reply = engine.query("/note.txt");

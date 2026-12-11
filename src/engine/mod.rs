@@ -137,7 +137,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(data_dir: impl AsRef<Path>, dry_run: bool) -> anyhow::Result<Self> {
-        Self::new_with_config(data_dir, dry_run, &EngineConfig::default())
+        Self::new_with_config(data_dir, dry_run, false, &EngineConfig::default())
     }
 
     /// Construct an engine from a resolved [`EngineConfig`]: the config drives
@@ -151,6 +151,7 @@ impl Engine {
     pub fn new_with_config(
         data_dir: impl AsRef<Path>,
         dry_run: bool,
+        debug: bool,
         config: &EngineConfig,
     ) -> anyhow::Result<Self> {
         let data_dir = data_dir.as_ref();
@@ -158,7 +159,12 @@ impl Engine {
             fs::create_dir_all(data_dir)?;
         }
         Ok(Self {
-            providers: ProviderCollection::new_with_config(data_dir, dry_run, &config.provider)?,
+            providers: ProviderCollection::new_with_config(
+                data_dir,
+                dry_run,
+                debug,
+                &config.provider,
+            )?,
             scorer: Scorer::new_with_config(data_dir, dry_run, &config.scoring)?,
             dry_run,
             external: config.external.clone(),
@@ -841,7 +847,8 @@ mod tests {
         config.scoring.boost_samples = 2;
         config.scoring.empty_query_score = 0.25;
 
-        let mut e = Engine::new_with_config("/tmp/huffi-engine-config", true, &config).unwrap();
+        let mut e =
+            Engine::new_with_config("/tmp/huffi-engine-config", true, false, &config).unwrap();
         e.add_provider(Box::new(TestProvider::with_prefixes(
             "test",
             vec!["~~"],

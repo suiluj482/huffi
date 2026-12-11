@@ -1253,7 +1253,7 @@ impl Launcher {
         title.set_halign(Align::Start);
         title.set_xalign(0.0);
 
-        if let Some(icon) = builder.object::<Image>("icon") {
+        if let Some(icon) = builder.object::<GBox>("icon") {
             self.bind_icon(&icon, hit);
         }
 
@@ -1410,17 +1410,35 @@ impl Launcher {
         }
     }
 
-    /// Point a template `icon` widget at the entry's icon, or leave it blank
-    /// (reserving `icon_size` pixels) when there is none or it fails to load.
-    fn bind_icon(&self, image: &Image, hit: &Row) {
-        image.set_pixel_size(self.icon_size);
+    /// Fill the template icon slot with the entry's icon, or leave it empty
+    /// (reserving `icon_size` pixels) when there is none.
+    fn bind_icon(&self, slot: &GBox, hit: &Row) {
+        while let Some(child) = slot.first_child() {
+            slot.remove(&child);
+        }
+        slot.set_width_request(self.icon_size);
+        slot.set_height_request(self.icon_size);
+
         match &hit.icon {
-            Some(Icon::Name(name)) => image.set_icon_name(Some(name)),
+            Some(Icon::Name(name)) => {
+                let image = Image::from_icon_name(name);
+                image.set_pixel_size(self.icon_size);
+                slot.append(&image);
+            }
             Some(Icon::Path(path)) if path.exists() => {
                 let file = gtk4::gio::File::for_path(path);
                 if let Ok(texture) = gdk::Texture::from_file(&file) {
-                    image.set_paintable(Some(&texture));
+                    let image = Image::from_paintable(Some(&texture));
+                    image.set_pixel_size(self.icon_size);
+                    slot.append(&image);
                 }
+            }
+            Some(Icon::Glyph(glyph)) => {
+                let label = Label::new(Some(glyph.as_str()));
+                label.add_css_class("icon-glyph");
+                label.set_halign(Align::Center);
+                label.set_valign(Align::Center);
+                slot.append(&label);
             }
             _ => {}
         }

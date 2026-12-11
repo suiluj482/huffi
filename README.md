@@ -145,6 +145,7 @@ huffi show --socket /custom.sock   # talk to an instance on a different socket
 | `-q, --query <QUERY>` | `show`, `toggle` | Query to show on wake |
 | `--data <PATH>` | `show`, `preload` | Override the data folder (default `$XDG_DATA_HOME/huffi`) |
 | `--dry-run` | `show`, `preload` | Don't record history or execute actions; adds in-memory test providers |
+| `--debug` | `show`, `preload` | Print provider debug output (for example Home Assistant events) to stdout |
 | `--reload` | `show`, `preload` | Quit any running instance, unlink its socket, and take it over |
 | `--socket <PATH>` | all | Override the control socket path |
 | `--config <PATH>` | all | Override the config file path |
@@ -161,6 +162,7 @@ an environment variable, which wins over the config file.
 | `HUFFI_CONFIG` | `--config` | Override the config file path |
 | `HUFFI_DATA` | `--data` | Override the data folder |
 | `HUFFI_DRY_RUN` | `--dry-run` | Don't record history or execute actions |
+| `HUFFI_DEBUG` | `--debug` | Print provider debug output |
 
 ### Config file
 
@@ -279,9 +281,11 @@ tests/          # in-process integration tests against the engine
 | `MetaProvider` | `@` prefix | launcher state — uptime, control socket path, pid, version (select copies the value) |
 | `ProvidersProvider` | `\` prefix | lists the registered providers — type `\` to browse, or `\<id> ` (e.g. `\desktop fire`) to scope a query to one provider exclusively |
 | `UnicodeProvider` | `:` prefix | Unicode names + every emoji shortcode — `:smile` for 😄 — also `2603`, `u+1f600`, `0x1f600` and `+1`. `Tab` swaps a name for its code point and back; selecting copies the character, or the number for a code point row |
+| `NerdfontProvider` | `%` prefix | Full Nerd Fonts v3 glyph map — search by icon name or code point (`%lightbulb`, `%f0335`) and copy the glyph |
 | `RunnerProvider` | `>` prefix | shell history — `>cargo test` runs the typed command in the terminal, with history commands as fuzzy suggestions |
 | `CliphistProvider` | `\|` prefix | clipboard history via the `cliphist` binary — `\|text` searches past copies; selecting an entry copies it back to the clipboard |
 | `AiProvider` | `?` prefix | OpenAI-compatible chat completion (defaults to a local Ollama server) — `?prompt` offers a submit entry that appends the trigger suffix (default `?`); once sent it makes a blocking request and selecting the answer copies it |
+| `HomeAssistantProvider` | `#` prefix | Home Assistant WebSocket API — `#` lists every entity from `get_states`, refreshed from `state_changed` events; selecting toggles lights/switches and other toggleable entities, otherwise copies the entity id |
 
 The `Provider` trait lets you plug arbitrary data sources into the
 launcher. See **[docs/WRITING_A_PROVIDER.md](docs/WRITING_A_PROVIDER.md)**
