@@ -282,6 +282,7 @@ tests/          # in-process integration tests against the engine
 | `RunnerProvider` | `>` prefix | shell history — `>cargo test` runs the typed command in the terminal, with history commands as fuzzy suggestions |
 | `CliphistProvider` | `\|` prefix | clipboard history via the `cliphist` binary — `\|text` searches past copies; selecting an entry copies it back to the clipboard |
 | `AiProvider` | `?` prefix | OpenAI-compatible chat completion (defaults to a local Ollama server) — `?prompt` offers a submit entry that appends the trigger suffix (default `?`); once sent it makes a blocking request and selecting the answer copies it |
+| `HomeAssistantProvider` | `#` prefix | Home Assistant WebSocket API — `#` lists every entity from `get_states`, refreshed from `state_changed` events; selecting toggles lights/switches and other toggleable entities, otherwise copies the entity id |
 
 The `Provider` trait lets you plug arbitrary data sources into the
 launcher. See **[docs/WRITING_A_PROVIDER.md](docs/WRITING_A_PROVIDER.md)**

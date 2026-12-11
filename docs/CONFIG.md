@@ -252,6 +252,29 @@ max_tokens     = 256
 # Whole-request timeout, in seconds.
 timeout_secs   = 30
 
+[engine.provider.builtin.home-assistant]
+# Trigger prefix `#`: type `#kitchen` to search Home Assistant entities. Every
+# entity from `get_states` becomes an entry (friendly name and entity id are
+# fuzzy-matched). Selecting a toggleable entity (light, switch, fan, etc.)
+# calls `homeassistant.toggle`; other entities copy their entity id. A
+# background websocket connection subscribes to `state_changed` events and
+# reconnects with backoff. Without a token the provider is disabled with a
+# config error at startup.
+
+[engine.provider.builtin.home-assistant.extra]
+# Long-lived access token. Required; never printed in log messages. Use either
+# `token` or `token_file`, not both.
+# token      = "eyJ..."
+# Or keep the token out of config.toml: a file containing only the token.
+# Its contents are trimmed (a trailing newline is fine) and `~/` is expanded.
+# token_file = "~/.config/huffi/home-assistant.token"
+# Home Assistant base URL. `http://` becomes `ws://`, `https://` becomes
+# `wss://`, and `/api/websocket` is appended automatically. Subpaths are kept.
+# Default: http://localhost:8123.
+# url        = "https://home.example"
+# Time budget for each step of the auth/get_states handshake, in seconds.
+timeout_secs = 5
+
 [engine.provider.builtin.actions]
 # The actions provider ships always active with no prefix, so configured
 # actions compete in every query like applications do, ranked by usage. Gate
