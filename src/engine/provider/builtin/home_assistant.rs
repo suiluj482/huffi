@@ -6,6 +6,7 @@
 //! I/O on keystrokes. Snapshots are shared with `query()` through an
 //! `Arc<RwLock<Arc<[Entry]>>>`; reconnects happen with capped backoff.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::net::TcpStream;
@@ -548,16 +549,21 @@ fn entry_from_state(state: &Value) -> Option<Entry> {
     };
     let domain = entity_id.split('.').next().unwrap_or("");
 
-    let mut details = vec![
-        ("entity".into(), entity_id.into()),
-        ("domain".into(), domain.into()),
-        ("state".into(), state_text),
-    ];
+    let mut details = BTreeMap::new();
+    details.insert("entity".into(), entity_id.into());
+    details.insert("domain".into(), domain.into());
+    details.insert("state".into(), state_text);
     if let Some(unit) = unit {
-        details.push(("unit".into(), unit.into()));
+        details.insert("unit".into(), unit.into());
     }
     if let Some(class) = attributes.and_then(|a| a["device_class"].as_str()) {
-        details.push(("device-class".into(), class.into()));
+        details.insert("device-class".into(), class.into());
+    }
+    let icon_name = attributes
+        .and_then(|a| a["icon"].as_str())
+        .filter(|s| !s.is_empty());
+    if let Some(icon_name) = icon_name {
+        details.insert("icon".into(), icon_name.into());
     }
 
     let mut builder = entry(entry_id(entity_id), name)
@@ -565,6 +571,9 @@ fn entry_from_state(state: &Value) -> Option<Entry> {
         .comment(entity_id)
         .details(details)
         .history_key(entry_id(entity_id));
+    if let Some(icon) = icon_for_name(icon_name, domain) {
+        builder = builder.icon_nerdfont(icon);
+    }
     if !is_toggleable_domain(domain) {
         builder = builder.clipboard(entity_id);
     }
@@ -618,6 +627,49 @@ fn toggle_command(id: u64, entity_id: &str) -> Value {
         "service": "toggle",
         "service_data": { "entity_id": entity_id }
     })
+}
+
+fn icon_for_name(icon_name: Option<&str>, domain: &str) -> Option<String> {
+    if let Some(icon_name) = icon_name {
+        let normalized = icon_name.trim();
+        if !normalized.is_empty() {
+            return Some(normalized.to_owned());
+        }
+    }
+    Some(domain_icon_name(domain).to_owned())
+}
+
+fn domain_icon_name(domain: &str) -> &'static str {
+    match domain {
+        "light" => "md-lightbulb",
+        "switch" | "input_boolean" => "md-toggle_switch",
+        "fan" => "md-fan",
+        "climate" => "md-thermostat",
+        "cover" => "md-window_shutter",
+        "lock" => "md-lock",
+        "media_player" => "md-cast",
+        "camera" => "md-camera",
+        "automation" => "md-robot",
+        "script" => "md-script_text",
+        "scene" => "md-palette",
+        "person" => "md-account",
+        "sensor" | "binary_sensor" => "md-eye",
+        "weather" => "md-weather_partly_cloudy",
+        "vacuum" => "md-robot_vacuum",
+        "button" | "input_button" => "md-gesture_tap_button",
+        "humidifier" => "md-air_humidifier",
+        "siren" => "md-bullhorn",
+        "remote" => "md-remote",
+        "water_heater" => "md-water_boiler",
+        "valve" => "md-pipe_valve",
+        "update" => "md-package_up",
+        "device_tracker" => "md-crosshairs_gps",
+        "alarm_control_panel" => "md-shield_home",
+        "timer" => "md-timer_outline",
+        "calendar" => "md-calendar",
+        "sun" => "md-white_balance_sunny",
+        _ => "md-home_assistant",
+    }
 }
 
 fn json_text(value: &Value) -> String {
@@ -702,7 +754,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::engine::provider::{Action, Generation, Rank};
+    use crate::engine::provider::{Action, Generation, Icon, Rank};
     use crate::engine::scoring::history::{KnownHistory, QueryHistory};
     use tungstenite::accept;
 
@@ -906,6 +958,14 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].id, "home-assistant-light.kitchen");
         assert_eq!(entries[0].title, "Kitchen Light");
+        assert_eq!(
+            entries[0].icon,
+            Some(Icon::Glyph(
+                crate::utils::nerdfont::mdi("lightbulb")
+                    .unwrap()
+                    .to_string()
+            ))
+        );
         assert_eq!(entries[0].subtitle.as_deref(), Some("on"));
         assert_eq!(entries[0].comment.as_deref(), Some("light.kitchen"));
         assert_eq!(entries[0].details["entity"], "light.kitchen");
@@ -944,7 +1004,35 @@ mod tests {
         }]))
         .expect("entries");
         assert_eq!(entries[0].title, "switch.pump");
+        assert_eq!(
+            entries[0].icon,
+            Some(Icon::Glyph(
+                crate::utils::nerdfont::lookup("md-toggle_switch")
+                    .unwrap()
+                    .to_string()
+            ))
+        );
         assert_eq!(entries[0].subtitle.as_deref(), Some("off"));
+    }
+
+    #[test]
+    fn explicit_mdi_icon_is_used_for_title_prefix() {
+        let entries = entries_from_states(&json!([{
+            "entity_id": "light.desk",
+            "state": "on",
+            "attributes": { "friendly_name": "Desk", "icon": "mdi:desk-lamp" }
+        }]))
+        .expect("entries");
+        assert_eq!(entries[0].title, "Desk");
+        assert_eq!(
+            entries[0].icon,
+            Some(Icon::Glyph(
+                crate::utils::nerdfont::mdi("mdi:desk-lamp")
+                    .unwrap()
+                    .to_string()
+            ))
+        );
+        assert_eq!(entries[0].details["icon"], "mdi:desk-lamp");
     }
 
     #[test]
@@ -1141,6 +1229,8 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].title, "Kitchen Light");
         assert_eq!(entries[1].title, "Outside Temperature");
+        assert!(matches!(entries[0].icon, Some(Icon::Glyph(_))));
+        assert!(matches!(entries[1].icon, Some(Icon::Glyph(_))));
         let _ = socket.close(None);
         server.join().expect("server thread");
     }
@@ -1178,6 +1268,8 @@ mod tests {
         };
         assert_eq!(entries[0].title, "Kitchen Light");
         assert_eq!(entries[1].title, "Outside Temperature");
+        assert!(matches!(entries[0].icon, Some(Icon::Glyph(_))));
+        assert!(matches!(entries[1].icon, Some(Icon::Glyph(_))));
 
         provider.shutdown.store(true, Ordering::Release);
         server.join().expect("server thread");

@@ -255,11 +255,12 @@ timeout_secs   = 30
 [engine.provider.builtin.home-assistant]
 # Trigger prefix `#`: type `#kitchen` to search Home Assistant entities. Every
 # entity from `get_states` becomes an entry (friendly name and entity id are
-# fuzzy-matched). Selecting a toggleable entity (light, switch, fan, etc.)
-# calls `homeassistant.toggle`; other entities copy their entity id. A
-# background websocket connection subscribes to `state_changed` events and
-# reconnects with backoff. Without a token the provider is disabled with a
-# config error at startup.
+# fuzzy-matched). Entries are prefixed with a Nerd Font icon (from the entity
+# `mdi:*` icon when available, otherwise a domain fallback). Selecting a
+# toggleable entity (light, switch, fan, etc.) calls `homeassistant.toggle`;
+# other entities copy their entity id. A background websocket connection
+# subscribes to `state_changed` events and reconnects with backoff. Without a
+# token the provider is disabled with a config error at startup.
 
 [engine.provider.builtin.home-assistant.extra]
 # Long-lived access token. Required; never printed in log messages. Use either
