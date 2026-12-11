@@ -103,6 +103,7 @@ carries:
   [`parse_extra_config`]: it returns `Ok(None)` when no `extra` was set,
   `Ok(Some(_))` when it parsed, and `Err(ProviderResult::Config { critical: false })`
   when it was present but invalid:
+- `debug` — `true` when the app was started with `--debug` (`HUFFI_DEBUG`). Use it to opt into extra provider-specific diagnostics (for example printing Home Assistant events to stdout).
 
   ```rust
   #[derive(Debug, serde::Deserialize)]

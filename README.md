@@ -145,6 +145,7 @@ huffi show --socket /custom.sock   # talk to an instance on a different socket
 | `-q, --query <QUERY>` | `show`, `toggle` | Query to show on wake |
 | `--data <PATH>` | `show`, `preload` | Override the data folder (default `$XDG_DATA_HOME/huffi`) |
 | `--dry-run` | `show`, `preload` | Don't record history or execute actions; adds in-memory test providers |
+| `--debug` | `show`, `preload` | Print provider debug output (for example Home Assistant events) to stdout |
 | `--reload` | `show`, `preload` | Quit any running instance, unlink its socket, and take it over |
 | `--socket <PATH>` | all | Override the control socket path |
 | `--config <PATH>` | all | Override the config file path |
@@ -161,6 +162,7 @@ an environment variable, which wins over the config file.
 | `HUFFI_CONFIG` | `--config` | Override the config file path |
 | `HUFFI_DATA` | `--data` | Override the data folder |
 | `HUFFI_DRY_RUN` | `--dry-run` | Don't record history or execute actions |
+| `HUFFI_DEBUG` | `--debug` | Print provider debug output |
 
 ### Config file
 

@@ -712,6 +712,7 @@ mod tests {
         let result = provider.init(InitContext {
             data_dir: &std::env::temp_dir(),
             extra: Some(serde_json::json!({ "weight_name": "not a number" })),
+            debug: false,
         });
         assert!(!matches!(
             result,
@@ -726,6 +727,7 @@ mod tests {
         provider.init(InitContext {
             data_dir: &std::env::temp_dir(),
             extra: Some(serde_json::json!({ "weight_shortcode": 4.0 })),
+            debug: false,
         });
         assert_eq!(provider.config.weight_shortcode, 4.0);
     }

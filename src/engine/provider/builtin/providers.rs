@@ -121,6 +121,8 @@ mod tests {
             p.init(InitContext {
                 data_dir: std::path::Path::new("/tmp/providers"),
                 extra: None,
+
+                debug: false,
             }),
             ProviderResult::Ok
         ));

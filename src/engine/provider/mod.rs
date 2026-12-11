@@ -137,6 +137,8 @@ pub struct InitContext<'a> {
     /// Arbitrary per-provider config from `[engine.provider.builtin.<id>.extra]`.
     /// `None` when the user did not set an `extra` section for this provider.
     pub extra: Option<serde_json::Value>,
+    /// Whether provider debug output is enabled for this run.
+    pub debug: bool,
 }
 
 /// Where in the app's lifetime a [`Provider::query`] call is happening.

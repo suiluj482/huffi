@@ -200,6 +200,8 @@ mod tests {
             p.init(InitContext {
                 data_dir: Path::new(dir),
                 extra: None,
+
+                debug: false,
             }),
             ProviderResult::Ok
         ));
@@ -398,6 +400,8 @@ mod tests {
             p.init(InitContext {
                 data_dir: Path::new("/tmp/data"),
                 extra: None,
+
+                debug: false,
             }),
             ProviderResult::Ok
         ));
@@ -424,6 +428,8 @@ mod tests {
             p.init(InitContext {
                 data_dir: Path::new("/tmp/data"),
                 extra: None,
+
+                debug: false,
             }),
             ProviderResult::Ok
         ));

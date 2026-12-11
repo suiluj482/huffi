@@ -641,6 +641,7 @@ mod tests {
         let result = provider.init(InitContext {
             data_dir: &std::env::temp_dir(),
             extra: Some(json!({ "base_url": "http://127.0.0.1:1/v1" })),
+            debug: false,
         });
         match result {
             ProviderResult::Unsupported(msg) => {

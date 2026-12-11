@@ -183,7 +183,7 @@ fn exclusive_prefix_hands_the_query_to_its_providers_only() {
             config.provider.exclusive_prefixes = vec!["=".into()];
         }
         let mut engine =
-            Engine::new_with_config(&dir, true, &config).expect("engine failed to open");
+            Engine::new_with_config(&dir, true, false, &config).expect("engine failed to open");
         engine
             .add_provider(Box::new(TestProvider::new("shared", shared_row())))
             .expect("shared provider");
@@ -331,7 +331,8 @@ fn unicode_suggestions_follow_a_prefix_override() {
             ..Default::default()
         },
     );
-    let mut engine = Engine::new_with_config(&dir, true, &config).expect("engine failed to open");
+    let mut engine =
+        Engine::new_with_config(&dir, true, false, &config).expect("engine failed to open");
 
     // A name row suggests its code point, and the override's prefix is the one
     // that ends up in front of it.
@@ -419,7 +420,8 @@ fn actions_provider_serves_configured_entries() {
             ..Default::default()
         },
     );
-    let mut engine = Engine::new_with_config(&dir, true, &config).expect("engine failed to open");
+    let mut engine =
+        Engine::new_with_config(&dir, true, false, &config).expect("engine failed to open");
 
     // The keyword is what reaches the matcher: nothing else about the row
     // says "sleep".
@@ -479,7 +481,8 @@ fn files_provider_lists_and_descends() {
         },
     );
     let data_dir = root.join("data");
-    let mut engine = Engine::new_with_config(&data_dir, true, &config).expect("engine failed");
+    let mut engine =
+        Engine::new_with_config(&data_dir, true, false, &config).expect("engine failed");
 
     // `/su` narrows the listing of `root` to the directory whose name
     // matches; a file that does not match is filtered out by the engine.
@@ -607,7 +610,8 @@ fn files_provider_offers_open_with_variants() {
         },
     );
     let data_dir = root.join("data");
-    let mut engine = Engine::new_with_config(&data_dir, true, &config).expect("engine failed");
+    let mut engine =
+        Engine::new_with_config(&data_dir, true, false, &config).expect("engine failed");
 
     let files_titles = |engine: &mut Engine| -> Vec<String> {
         let reply = engine.query("/note.txt");

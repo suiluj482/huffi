@@ -188,6 +188,7 @@ pub struct HomeAssistantProvider {
     connected: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
     command_tx: Option<mpsc::Sender<OutgoingCommand>>,
+    debug: bool,
 }
 
 impl Default for HomeAssistantProvider {
@@ -203,6 +204,7 @@ impl HomeAssistantProvider {
             connected: Arc::new(AtomicBool::new(false)),
             shutdown: Arc::new(AtomicBool::new(false)),
             command_tx: None,
+            debug: false,
         }
     }
 }
@@ -240,13 +242,15 @@ impl Provider for HomeAssistantProvider {
             }
         };
 
+        self.debug = ctx.debug;
         let (command_tx, command_rx) = mpsc::channel();
         let entries = Arc::clone(&self.entries);
         let connected = Arc::clone(&self.connected);
         let shutdown = Arc::clone(&self.shutdown);
+        let debug = self.debug;
         if thread::Builder::new()
             .name("huffi-home-assistant".into())
-            .spawn(move || listen(config, entries, connected, shutdown, command_rx))
+            .spawn(move || listen(config, entries, connected, shutdown, command_rx, debug))
             .is_err()
         {
             return ProviderResult::Other("could not start the Home Assistant listener".into());
@@ -303,6 +307,7 @@ fn listen(
     connected: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
     command_rx: mpsc::Receiver<OutgoingCommand>,
+    debug: bool,
 ) {
     let mut backoff = Duration::from_secs(1);
     while !shutdown.load(Ordering::Acquire) {
@@ -323,7 +328,10 @@ fn listen(
                         break;
                     }
                     match socket.read() {
-                        Ok(Message::Text(text)) => apply_message(&text, &entries),
+                        Ok(Message::Text(text)) => {
+                            log_event(&text, debug);
+                            apply_message(&text, &entries);
+                        }
                         Ok(Message::Close(_)) => break,
                         Ok(_) => {}
                         Err(tungstenite::Error::Io(e))
@@ -623,6 +631,24 @@ fn json_text(value: &Value) -> String {
 /// Apply one incoming WebSocket frame. Only `state_changed` events with a
 /// full `new_state` (or a null one, meaning the entity was removed) change the
 /// snapshot; everything else is ignored.
+fn is_event_frame(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|message| {
+            message
+                .get("type")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .is_some_and(|kind| kind == "event")
+}
+
+fn log_event(text: &str, debug: bool) {
+    if debug && is_event_frame(text) {
+        println!("[home-assistant] event {text}");
+    }
+}
+
 fn apply_message(text: &str, entries: &Arc<RwLock<Arc<[Entry]>>>) {
     let Ok(message) = serde_json::from_str::<Value>(text) else {
         return;
@@ -864,6 +890,8 @@ mod tests {
         let result = provider.init(InitContext {
             data_dir: &std::env::temp_dir(),
             extra: None,
+
+            debug: false,
         });
         assert!(matches!(
             result,
@@ -1132,6 +1160,7 @@ mod tests {
         let result = provider.init(InitContext {
             data_dir: &std::env::temp_dir(),
             extra: Some(json!({ "url": url, "token": "test-token" })),
+            debug: false,
         });
         assert!(matches!(result, ProviderResult::Ok), "{result:?}");
 
@@ -1222,6 +1251,17 @@ mod tests {
     }
 
     #[test]
+    fn event_frame_detection_only_matches_events() {
+        assert!(is_event_frame(
+            r#"{"type":"event","event":{"event_type":"state_changed"}}"#
+        ));
+        assert!(!is_event_frame(
+            r#"{"type":"result","id":1,"success":true}"#
+        ));
+        assert!(!is_event_frame("not json"));
+    }
+
+    #[test]
     fn toggle_command_targets_homeassistant_toggle() {
         assert_eq!(
             toggle_command(7, "light.kitchen"),
@@ -1250,7 +1290,14 @@ mod tests {
         let shutdown_for_thread = Arc::clone(&shutdown);
         let connected_for_test = Arc::clone(&connected);
         let worker = thread::spawn(move || {
-            listen(config, entries, connected, shutdown_for_thread, command_rx)
+            listen(
+                config,
+                entries,
+                connected,
+                shutdown_for_thread,
+                command_rx,
+                false,
+            )
         });
 
         let deadline = Instant::now() + Duration::from_secs(3);

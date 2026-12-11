@@ -44,6 +44,8 @@ pub struct ProviderCollection {
     data_dir: std::path::PathBuf,
     /// Skip creating on-disk state when true.
     dry_run: bool,
+    /// Enable provider debug output.
+    debug: bool,
 }
 
 /// The result of resolving the global prefix for a query.
@@ -99,6 +101,7 @@ impl ProviderCollection {
     pub fn new_with_config(
         data_dir: impl AsRef<Path>,
         dry_run: bool,
+        debug: bool,
         config: &ProviderConfig,
     ) -> anyhow::Result<Self> {
         let target_prefix = if config.target_prefix.is_empty() {
@@ -113,6 +116,7 @@ impl ProviderCollection {
             target_prefix,
             data_dir: data_dir.as_ref().to_path_buf(),
             dry_run,
+            debug,
         };
         collection.add_provider(Box::new(DesktopEntryProvider::new(
             freedesktop_desktop_entry::default_paths().collect(),
@@ -156,6 +160,7 @@ impl ProviderCollection {
             match provider.init(InitContext {
                 data_dir: &dir,
                 extra,
+                debug: self.debug,
             }) {
                 ProviderResult::Ok => {}
                 ProviderResult::Unsupported(msg) => {
@@ -434,7 +439,7 @@ mod tests {
     /// providers can touch the real data dir.
     fn collection() -> ProviderCollection {
         let dir = std::env::temp_dir().join(format!("huffi-providers-{}", std::process::id()));
-        ProviderCollection::new_with_config(dir, true, &ProviderConfig::default()).unwrap()
+        ProviderCollection::new_with_config(dir, true, false, &ProviderConfig::default()).unwrap()
     }
 
     /// Tests only: like [`collection()`], but with `exclusive` as the
@@ -446,7 +451,7 @@ mod tests {
             exclusive_prefixes: exclusive.iter().map(|s| (*s).to_string()).collect(),
             ..Default::default()
         };
-        ProviderCollection::new_with_config(dir, true, &config).unwrap()
+        ProviderCollection::new_with_config(dir, true, false, &config).unwrap()
     }
 
     struct TrackingProvider {
@@ -576,7 +581,7 @@ mod tests {
             target_prefix: "@".to_string(),
             ..Default::default()
         };
-        let mut c = ProviderCollection::new_with_config(&dir, true, &config).unwrap();
+        let mut c = ProviderCollection::new_with_config(&dir, true, false, &config).unwrap();
         c.add_provider(Box::new(TrackingProvider::new(
             "calc",
             vec![],
@@ -599,7 +604,7 @@ mod tests {
             target_prefix: String::new(),
             ..Default::default()
         };
-        let c = ProviderCollection::new_with_config(&dir, true, &empty).unwrap();
+        let c = ProviderCollection::new_with_config(&dir, true, false, &empty).unwrap();
         assert_eq!(c.target_prefix(), "\\", "an empty prefix falls back");
     }
 
@@ -691,7 +696,7 @@ mod tests {
             exclusive_prefixes: Vec::new(),
             ..Default::default()
         };
-        let mut c = ProviderCollection::new_with_config(dir, true, &config).unwrap();
+        let mut c = ProviderCollection::new_with_config(dir, true, false, &config).unwrap();
         c.add_provider(Box::new(TrackingProvider::new(
             "calc",
             vec!["="],
@@ -985,7 +990,7 @@ mod tests {
             exclusive_prefixes: Vec::new(),
             ..Default::default()
         };
-        let c = ProviderCollection::new_with_config(dir, true, &config).unwrap();
+        let c = ProviderCollection::new_with_config(dir, true, false, &config).unwrap();
         let providers = c.providers();
         let calc = providers.iter().find(|p| p.id == "calculator").unwrap();
         assert_eq!(calc.name, "Calc");
@@ -1029,7 +1034,7 @@ mod tests {
             exclusive_prefixes: Vec::new(),
             ..Default::default()
         };
-        let mut c = ProviderCollection::new_with_config(dir, true, &override_cfg).unwrap();
+        let mut c = ProviderCollection::new_with_config(dir, true, false, &override_cfg).unwrap();
         c.add_provider(Box::new(ExtraCapturingProvider {
             received: Arc::clone(&received),
         }))
@@ -1061,7 +1066,8 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("huffi-providers-{}-critical", std::process::id()));
         let mut c =
-            ProviderCollection::new_with_config(dir, true, &ProviderConfig::default()).unwrap();
+            ProviderCollection::new_with_config(dir, true, false, &ProviderConfig::default())
+                .unwrap();
         c.add_provider(Box::new(FailingInit)).unwrap();
         let providers = c.providers();
         assert!(!providers.iter().any(|p| p.name == "failing" && p.enabled));
@@ -1142,7 +1148,7 @@ mod tests {
             exclusive_prefixes: Vec::new(),
             ..Default::default()
         };
-        let mut c = ProviderCollection::new_with_config(dir, true, &override_cfg).unwrap();
+        let mut c = ProviderCollection::new_with_config(dir, true, false, &override_cfg).unwrap();
         c.add_provider(Box::new(ConfigDisabled {
             inits: Arc::clone(&inits),
         }))
@@ -1442,7 +1448,7 @@ mod tests {
             exclusive_prefixes: vec!["!".to_string()],
             ..Default::default()
         };
-        let mut c = ProviderCollection::new_with_config(dir, true, &config).unwrap();
+        let mut c = ProviderCollection::new_with_config(dir, true, false, &config).unwrap();
         c.add_provider(Box::new(TrackingProvider::new(
             "desk",
             vec![],
@@ -1539,7 +1545,7 @@ mod tests {
             exclusive_prefixes: Vec::new(),
             ..Default::default()
         };
-        let c = ProviderCollection::new_with_config(dir, true, &override_cfg).unwrap();
+        let c = ProviderCollection::new_with_config(dir, true, false, &override_cfg).unwrap();
         let providers = c.providers();
         let desktop = providers.iter().find(|p| p.id == "desktop").unwrap();
         assert!(desktop.prefix_only);

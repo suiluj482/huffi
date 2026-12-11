@@ -379,6 +379,8 @@ mod tests {
         let result = provider.init(InitContext {
             data_dir: dir,
             extra,
+
+            debug: false,
         });
         (provider, result)
     }
