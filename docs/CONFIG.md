@@ -60,6 +60,16 @@ half_life_days   = 14.0
 confidence_k     = 3.0
 # Base score for results shown while the query is empty.
 empty_query_score = 0.8
+# Mild bonus (in fuzzy-score points) for a match whose field is close to the
+# query length. Loses one point per character the field is longer than the
+# query, and is added to the raw fuzzy score before weighting.
+# 0 disables the preference.
+short_field_bonus = 6.0
+# Split the query on whitespace and require every word to match, instead of
+# treating the whole query as one fuzzy needle. `\ ` escapes a space. With
+# this on, each word may also use nucleo's operators: ^prefix, 'substring,
+# postfix$, ^exact$ and !negation. Off by default.
+# split_query_words = false
 
 [engine.provider]
 # Prefixes that own a query outright. When the resolved global prefix of a
@@ -144,7 +154,8 @@ max_entries = 1000
 [engine.provider.builtin.unicode.extra]
 # Fuzzy-match field weights for the Unicode provider: one field for the name
 # (the CLDR name of an emoji, the Unicode name of any other character), one
-# per shortcode, and one for the code point's hex digits.
+# per shortcode, and one for the code point's hex digits. Emoji rows are titled
+# by their primary shortcode; the CLDR name remains a match field.
 weight_name         = 1.0
 weight_shortcode    = 1.3
 weight_codepoint    = 0.6

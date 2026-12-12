@@ -274,12 +274,13 @@ fn unicode_prefix_is_gated_on_the_colon() {
 
     let (prefix, results, _total) = engine.query(":snowman");
     assert_eq!(prefix.as_deref(), Some(":"));
-    // The provider hands over every row and the engine ranks them: the row
-    // whose CLDR name is exactly what was typed comes first.
+    // The provider hands over every row and the engine ranks them: emoji rows
+    // are titled by their primary shortcode, so the row titled `snowman` is the
+    // one whose shortcode matched exactly.
     let top = results.first().expect("a row for ':snowman'");
     assert_eq!(top.title, "snowman");
-    assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "☃\u{fe0f}"));
-    assert!(top.combined > 0.0, "a named row has to survive scoring");
+    assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "⛄"));
+    assert!(top.combined > 0.0, "a shortcode row has to survive scoring");
 
     // An empty prefixed query returns the full unicode set (no placeholder row).
     let (_prefix, results, _total) = engine.query(":");
@@ -305,7 +306,7 @@ fn unicode_code_point_query_reaches_the_results() {
     let (prefix, results, _total) = engine.query(":u+1f600");
     assert_eq!(prefix.as_deref(), Some(":"));
     let top = results.first().expect("a row for ':u+1f600'");
-    assert_eq!(top.title, "grinning face");
+    assert_eq!(top.title, "grinning");
     assert!(matches!(&top.icon, Some(huffi::engine::provider::Icon::Glyph(g)) if g == "😀"));
     assert!(top.combined > 0.0);
 }
@@ -337,14 +338,14 @@ fn unicode_suggestions_follow_a_prefix_override() {
     let top = reply.get(0).expect("a row for '~snowman'").entry();
     let suggestion = top.set_query.as_ref().expect("a suggestion");
     assert!(suggestion.keep_prefix, "the prefix must not be baked in");
-    assert_eq!(suggestion.query, "u+2603", "the text alone, no prefix");
-    assert_eq!(suggestion.resolve(reply.pre.prefix.as_deref()), "~u+2603");
+    assert_eq!(suggestion.query, "u+26c4", "the text alone, no prefix");
+    assert_eq!(suggestion.resolve(reply.pre.prefix.as_deref()), "~u+26c4");
 
-    // And the other way: a code point row suggests the name, behind the same
+    // And the other way: a code point row suggests the title, behind the same
     // prefix. Both rows have to exist for the round trip to be reachable.
-    let reply = engine.query("~u+2603");
+    let reply = engine.query("~u+26c4");
     assert_eq!(reply.pre.prefix.as_deref(), Some("~"));
-    let top = reply.get(0).expect("a row for '~u+2603'").entry();
+    let top = reply.get(0).expect("a row for '~u+26c4'").entry();
     let suggestion = top.set_query.as_ref().expect("a suggestion");
     assert_eq!(suggestion.query, "snowman");
     assert_eq!(suggestion.resolve(reply.pre.prefix.as_deref()), "~snowman");

@@ -248,7 +248,7 @@ fn build_entry(p: &PackageInfo, config: NixConfig) -> Entry {
     }
 
     let id = format!("nix-{}", p.attr);
-    let mut e = entry(&id, &p.pname)
+    let mut e = entry(&id, &p.attr)
         .terminal_exec(vec![
             "nix".into(),
             "run".into(),
@@ -417,6 +417,19 @@ mod tests {
             e.subtitle.as_deref(),
             Some("A program that produces a familiar, friendly greeting")
         );
+    }
+
+    #[test]
+    fn build_entry_titles_the_attrpath_not_the_pname() {
+        let package = PackageInfo {
+            attr: "dig".into(),
+            pname: "bind".into(),
+            description: Some("Domain name server".into()),
+        };
+        let e = build_entry(&package, NixConfig::default());
+        assert_eq!(e.title, "dig");
+        assert_eq!(e.history_key.as_deref(), Some("nix-dig"));
+        assert_eq!(e.subtitle.as_deref(), Some("Domain name server"));
     }
 
     #[test]

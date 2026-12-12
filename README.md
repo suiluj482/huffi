@@ -280,7 +280,7 @@ tests/          # in-process integration tests against the engine
 | `CalculatorProvider` | `=` prefix | `rink-core` — evaluates math expressions, copies to clipboard, `Tab` applies its query suggestion |
 | `MetaProvider` | `@` prefix | launcher state — uptime, control socket path, pid, version (select copies the value) |
 | `ProvidersProvider` | `\` prefix | lists the registered providers — type `\` to browse, or `\<id> ` (e.g. `\desktop fire`) to scope a query to one provider exclusively |
-| `UnicodeProvider` | `:` prefix | Unicode names + every emoji shortcode — `:smile` for 😄 — also `2603`, `u+1f600`, `0x1f600` and `+1`. `Tab` swaps a name for its code point and back; selecting copies the character, or the number for a code point row |
+| `UnicodeProvider` | `:` prefix | Unicode names + every emoji shortcode. Emoji rows are titled by their primary shortcode, so `:smile` lists a row titled `smile` for 😄 — also `2603`, `u+1f600`, `0x1f600` and `+1`. `Tab` swaps a row for its code point and back; selecting copies the character, or the number for a code point row |
 | `NerdfontProvider` | `%` prefix | Full Nerd Fonts v3 glyph map — search by icon name or code point (`%lightbulb`, `%f0335`) and copy the glyph |
 | `RunnerProvider` | `>` prefix | shell history — `>cargo test` runs the typed command in the terminal, with history commands as fuzzy suggestions |
 | `CliphistProvider` | `\|` prefix | clipboard history via the `cliphist` binary — `\|text` searches past copies; selecting an entry copies it back to the clipboard |
@@ -309,19 +309,6 @@ with synchronous write-back on every mutation.
 
 See [docs/ALGORITHM.md](docs/ALGORITHM.md) for the full scoring design (confidence
 weighting, exponential decay, the prefix trie, and adaptation behavior).
-
----
-
-## Project status
-
-**Early-stage but functional.** The binary compiles and runs. The core
-loop (type → fuzzy match → blend with history → select → learn) works
-end-to-end.
-
-### Planned / in discussion
-
-- Rethinking the weighted sum formula (making extra match fields less
-  dominant)
 
 ---
 

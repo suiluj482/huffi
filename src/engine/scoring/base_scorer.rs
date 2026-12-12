@@ -1,4 +1,4 @@
-use nucleo::pattern::{Atom, AtomKind, CaseMatching, Normalization};
+use nucleo::pattern::{Atom, AtomKind, CaseMatching, Normalization, Pattern};
 
 use super::config::ScoringConfig;
 use crate::engine::provider::QueryGroup;
@@ -6,24 +6,56 @@ use crate::engine::provider::QueryGroup;
 use super::EntryAnnotation;
 use crate::engine::provider::{MatchField, Rank};
 
+/// A single fuzzy atom or a parsed multi-word pattern, behind one scoring API.
+trait ScoredPattern {
+    fn score(
+        &self,
+        fuzzy_matcher: &mut nucleo::Matcher,
+        haystack: nucleo::Utf32Str<'_>,
+    ) -> Option<u32>;
+}
+
+impl ScoredPattern for Atom {
+    fn score(
+        &self,
+        fuzzy_matcher: &mut nucleo::Matcher,
+        haystack: nucleo::Utf32Str<'_>,
+    ) -> Option<u32> {
+        Atom::score(self, haystack, fuzzy_matcher).map(u32::from)
+    }
+}
+
+impl ScoredPattern for Pattern {
+    fn score(
+        &self,
+        fuzzy_matcher: &mut nucleo::Matcher,
+        haystack: nucleo::Utf32Str<'_>,
+    ) -> Option<u32> {
+        Pattern::score(self, haystack, fuzzy_matcher)
+    }
+}
+
 pub struct BaseScorer {
     fuzzy_matcher: nucleo::Matcher,
     empty_query_score: f64,
+    short_field_bonus: f64,
+    split_query_words: bool,
 }
 
 impl Default for BaseScorer {
     fn default() -> Self {
-        Self::new(ScoringConfig::default().empty_query_score)
+        Self::new(&ScoringConfig::default())
     }
 }
 
 impl BaseScorer {
-    /// Construct a scorer that assigns `empty_query_score` to entries
-    /// queried with an empty query.
-    pub fn new(empty_query_score: f64) -> Self {
+    /// Construct a scorer from the engine's ranking configuration.
+    pub fn new(scoring: &ScoringConfig) -> Self {
         Self {
             fuzzy_matcher: nucleo::Matcher::new(nucleo::Config::DEFAULT),
-            empty_query_score,
+            empty_query_score: scoring.empty_query_score,
+            short_field_bonus: scoring.short_field_bonus,
+            split_query_words: scoring.split_query_words,
         }
     }
 
@@ -55,18 +87,28 @@ impl BaseScorer {
                 continue;
             }
 
-            // The query is matched through a fuzzy [`Atom`] rather than the
+            // Queries are matched through nucleo's pattern API rather than the
             // raw [`nucleo::Matcher`]: the matcher's `fuzzy_match` panics
             // ("should have been caught by prefilter") for some case-mismatched
-            // needles the caller cannot predict, while an atom runs nucleo's
-            // own prefilter and returns `None` instead.
-            let needle = Atom::new(
-                &g.query,
-                CaseMatching::Ignore,
-                Normalization::Smart,
-                AtomKind::Fuzzy,
-                false,
-            );
+            // needles the caller cannot predict, while atoms and patterns run
+            // nucleo's own prefilter and return `None` instead.
+            let atom;
+            let pattern;
+            let needle: &dyn ScoredPattern = if self.split_query_words {
+                // Splits on spaces (`\ ` escapes one) and parses ^, ', $ and !.
+                pattern = Pattern::parse(&g.query, CaseMatching::Ignore, Normalization::Smart);
+                &pattern
+            } else {
+                atom = Atom::new(
+                    &g.query,
+                    CaseMatching::Ignore,
+                    Normalization::Smart,
+                    AtomKind::Fuzzy,
+                    false,
+                );
+                &atom
+            };
+            let query_len = g.query.chars().count();
 
             for (index, entry) in g.entries.iter().enumerate() {
                 match entry.rank {
@@ -76,9 +118,11 @@ impl BaseScorer {
                     Rank::MatchFields(ref fields) => {
                         let r = score_fields(
                             &mut self.fuzzy_matcher,
-                            &needle,
+                            needle,
                             fields,
                             &mut haystack_buf,
+                            query_len,
+                            self.short_field_bonus,
                         )
                         .unwrap_or(0.0);
                         fuzzy.push(EntryAnnotation::new(group, index, r));
@@ -115,43 +159,73 @@ fn normalize_in_place(fuzzy: &mut [EntryAnnotation]) {
 
 fn score(
     fuzzy_matcher: &mut nucleo::Matcher,
-    needle: &Atom,
-    field: &str,
+    needle: &dyn ScoredPattern,
+    field: &MatchField,
     haystack_buf: &mut Vec<char>,
-) -> Option<u16> {
-    let haystack = nucleo::Utf32Str::new(field, haystack_buf);
-    needle.score(haystack, fuzzy_matcher)
+    query_len: usize,
+    short_field_bonus: f64,
+) -> Option<f64> {
+    if field.weight == 0.0 {
+        return None;
+    }
+
+    let haystack = nucleo::Utf32Str::new(&field.text, haystack_buf);
+    let raw = needle.score(fuzzy_matcher, haystack)? as f64;
+    let excess = field.text.chars().count().saturating_sub(query_len);
+    let bonus = (short_field_bonus - excess as f64).max(0.0);
+    Some((raw + bonus) * field.weight as f64)
 }
 
+/// Score all match fields of one entry and return the best one.
+///
+/// Each field is scored independently: a length bonus is added to its nucleo
+/// score, and the sum is weighted. The entry takes the maximum across its
+/// fields rather than an average, so a non-matching field cannot dilute a
+/// strong match.
+///
+/// `short_field_bonus` mildly favors matches whose field is close to the query
+/// length: the bonus is full when the field is no longer than the query, loses
+/// one point per extra character, and gets nothing once it is longer by that
+/// many characters. It is part of the fuzzy score, so the field's weight
+/// applies to it as well. Non-matching and zero-weight fields are never
+/// rewarded.
 fn score_fields(
     fuzzy_matcher: &mut nucleo::Matcher,
-    needle: &Atom,
+    needle: &dyn ScoredPattern,
     fields: &[MatchField],
     haystack_buf: &mut Vec<char>,
+    query_len: usize,
+    short_field_bonus: f64,
 ) -> Option<f64> {
     if fields.is_empty() {
         return None;
     }
 
-    let mut total = 0.0;
-    let mut weight_sum = 0.0;
+    let mut best: Option<f64> = None;
+    let mut scored_field = false;
 
     for field in fields {
-        let w = field.weight as f64;
-        if w == 0.0 {
+        if field.weight == 0.0 {
             continue;
         }
-        weight_sum += w;
-        if let Some(s) = score(fuzzy_matcher, needle, &field.text, haystack_buf) {
-            total += s as f64 * w;
+        scored_field = true;
+        if let Some(value) = score(
+            fuzzy_matcher,
+            needle,
+            field,
+            haystack_buf,
+            query_len,
+            short_field_bonus,
+        ) {
+            best = Some(best.map_or(value, |current| current.max(value)));
         }
     }
 
-    if weight_sum == 0.0 {
+    if !scored_field {
         return None;
     }
 
-    Some(total / weight_sum)
+    Some(best.unwrap_or(0.0))
 }
 
 #[cfg(test)]
@@ -179,6 +253,17 @@ mod tests {
         )
     }
 
+    /// Score fields with the length preference disabled, mirroring the
+    /// behavior before `short_field_bonus` existed.
+    fn score_fields_plain(
+        fuzzy_matcher: &mut nucleo::Matcher,
+        needle: &dyn ScoredPattern,
+        fields: &[MatchField],
+        haystack_buf: &mut Vec<char>,
+    ) -> Option<f64> {
+        score_fields(fuzzy_matcher, needle, fields, haystack_buf, 0, 0.0)
+    }
+
     #[test]
     fn score_matches() {
         let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
@@ -187,10 +272,11 @@ mod tests {
         let fields_a = fields(&[("Firefox", 1.0)]);
         let fields_b = fields(&[("Gimp", 1.0)]);
         assert!(
-            score_fields(&mut fuzzy_matcher, &needle, &fields_a, &mut haystack_buf).unwrap() > 0.0
+            score_fields_plain(&mut fuzzy_matcher, &needle, &fields_a, &mut haystack_buf).unwrap()
+                > 0.0
         );
         assert_eq!(
-            score_fields(&mut fuzzy_matcher, &needle, &fields_b, &mut haystack_buf),
+            score_fields_plain(&mut fuzzy_matcher, &needle, &fields_b, &mut haystack_buf),
             Some(0.0)
         );
     }
@@ -205,7 +291,8 @@ mod tests {
             let needle = atom(query);
             let mut haystack_buf: Vec<char> = Vec::new();
             let fields = fields(&[(text, 1.0)]);
-            let scored = score_fields(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf);
+            let scored =
+                score_fields_plain(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf);
             assert!(
                 scored.unwrap_or(0.0) > 0.0,
                 "{query:?} should match {text:?}, got {scored:?}"
@@ -219,7 +306,9 @@ mod tests {
         let needle = atom("fi");
         let mut haystack_buf: Vec<char> = Vec::new();
         let fields = fields(&[("Firefox", 1.0), ("Browse the Web", 0.5)]);
-        assert!(score_fields(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf).is_some());
+        assert!(
+            score_fields_plain(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf).is_some()
+        );
     }
 
     #[test]
@@ -229,23 +318,42 @@ mod tests {
         let mut haystack_buf: Vec<char> = Vec::new();
         let fields = fields(&[("Firefox", 1.0), ("Browse the Web", 0.5)]);
         assert_eq!(
-            score_fields(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf),
+            score_fields_plain(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf),
             Some(0.0)
         );
     }
 
     #[test]
-    fn score_fields_weighted_average() {
+    fn score_fields_uses_the_best_field_not_an_average() {
         let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
         let needle = atom("fi");
         let mut haystack_buf: Vec<char> = Vec::new();
-        let fields_a = fields(&[("Firefox", 1.0), ("Unrelated", 1.0)]);
-        let fields_b = fields(&[("Firefox", 1.0), ("Fireshot", 1.0)]);
-        let score_a =
-            score_fields(&mut fuzzy_matcher, &needle, &fields_a, &mut haystack_buf).unwrap();
-        let score_b =
-            score_fields(&mut fuzzy_matcher, &needle, &fields_b, &mut haystack_buf).unwrap();
-        assert!(score_b > score_a);
+        let with_non_match = fields(&[("Firefox", 1.0), ("Unrelated", 1.0)]);
+        let alone = fields(&[("Firefox", 1.0)]);
+        assert_eq!(
+            score_fields_plain(
+                &mut fuzzy_matcher,
+                &needle,
+                &with_non_match,
+                &mut haystack_buf
+            ),
+            score_fields_plain(&mut fuzzy_matcher, &needle, &alone, &mut haystack_buf),
+            "a non-matching field must not dilute the best match"
+        );
+    }
+
+    #[test]
+    fn score_fields_weights_the_raw_score() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = atom("fi");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let light = fields(&[("Firefox", 0.5)]);
+        let heavy = fields(&[("Firefox", 1.5)]);
+        assert!(
+            score_fields_plain(&mut fuzzy_matcher, &needle, &heavy, &mut haystack_buf).unwrap()
+                > score_fields_plain(&mut fuzzy_matcher, &needle, &light, &mut haystack_buf)
+                    .unwrap()
+        );
     }
 
     #[test]
@@ -254,7 +362,9 @@ mod tests {
         let needle = atom("fi");
         let mut haystack_buf: Vec<char> = Vec::new();
         let fields = fields(&[]);
-        assert!(score_fields(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf).is_none());
+        assert!(
+            score_fields_plain(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf).is_none()
+        );
     }
 
     #[test]
@@ -265,8 +375,8 @@ mod tests {
         let with_zero = fields(&[("Firefox", 1.0), ("Infinite nonsense", 0.0)]);
         let without = fields(&[("Firefox", 1.0)]);
         assert_eq!(
-            score_fields(&mut fuzzy_matcher, &needle, &with_zero, &mut haystack_buf),
-            score_fields(&mut fuzzy_matcher, &needle, &without, &mut haystack_buf),
+            score_fields_plain(&mut fuzzy_matcher, &needle, &with_zero, &mut haystack_buf),
+            score_fields_plain(&mut fuzzy_matcher, &needle, &without, &mut haystack_buf),
             "a zero-weight field must not influence the score"
         );
     }
@@ -278,9 +388,256 @@ mod tests {
         let mut haystack_buf: Vec<char> = Vec::new();
         let fields = fields(&[("Firefox", 0.0), ("Zzz", 0.0)]);
         assert_eq!(
-            score_fields(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf),
+            score_fields_plain(&mut fuzzy_matcher, &needle, &fields, &mut haystack_buf),
             None
         );
+    }
+
+    /// `Firefox XYZ` has no extra `e` after the match, so nucleo scores both
+    /// fields identically and only the length bonus separates them.
+    #[test]
+    fn short_field_bonus_prefers_shorter_field() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = atom("fire");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let short = fields(&[("Firefox", 1.0)]);
+        let long = fields(&[("Firefox XYZ", 1.0)]);
+
+        let short_score = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &short,
+            &mut haystack_buf,
+            4,
+            6.0,
+        )
+        .unwrap();
+        let long_score = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &long,
+            &mut haystack_buf,
+            4,
+            6.0,
+        )
+        .unwrap();
+        assert!(short_score > long_score, "{short_score} vs {long_score}");
+    }
+
+    #[test]
+    fn short_field_bonus_zero_keeps_raw_scoring() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = atom("fire");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let short = fields(&[("Firefox", 1.0)]);
+        let long = fields(&[("Firefox XYZ", 1.0)]);
+
+        let short_score = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &short,
+            &mut haystack_buf,
+            4,
+            0.0,
+        )
+        .unwrap();
+        let long_score = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &long,
+            &mut haystack_buf,
+            4,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(short_score, long_score);
+    }
+
+    #[test]
+    fn short_field_bonus_does_not_reward_non_matches() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = atom("fire");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let unmatched = fields(&[("Gimp", 1.0)]);
+
+        assert_eq!(
+            score_fields(
+                &mut fuzzy_matcher,
+                &needle,
+                &unmatched,
+                &mut haystack_buf,
+                4,
+                6.0,
+            ),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn base_scoring_prefers_shorter_match_field() {
+        let mut bs = BaseScorer::default();
+        let groups = vec![group(
+            "fire",
+            vec![
+                crate::engine::provider::entry("long", "Firefox XYZ")
+                    .match_fields(fields(&[("Firefox XYZ", 1.0)])),
+                crate::engine::provider::entry("short", "Firefox")
+                    .match_fields(fields(&[("Firefox", 1.0)])),
+            ],
+        )];
+        let annotations = bs.base_scoring(&groups);
+        let score_of = |id: &str| {
+            annotations
+                .iter()
+                .find(|a| a.resolve(&groups).id == id)
+                .unwrap()
+                .base_score
+        };
+        assert!(score_of("short") > score_of("long"));
+    }
+
+    /// The pattern the scorer builds when `split_query_words` is enabled.
+    fn words(query: &str) -> Pattern {
+        Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart)
+    }
+
+    #[test]
+    fn word_splitting_requires_every_token() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = words("fire fox");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let both = fields(&[("Firefox", 1.0)]);
+        let one = fields(&[("Firebird", 1.0)]);
+
+        let both_score = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &both,
+            &mut haystack_buf,
+            8,
+            0.0,
+        )
+        .unwrap();
+        let one_score =
+            score_fields(&mut fuzzy_matcher, &needle, &one, &mut haystack_buf, 8, 0.0).unwrap();
+        assert!(both_score > 0.0);
+        assert_eq!(one_score, 0.0, "a missing word must not match");
+    }
+
+    #[test]
+    fn word_splitting_off_keeps_the_whitespace_needle() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = atom("fire fox");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let fields = fields(&[("Firefox", 1.0)]);
+
+        assert_eq!(
+            score_fields(
+                &mut fuzzy_matcher,
+                &needle,
+                &fields,
+                &mut haystack_buf,
+                8,
+                0.0,
+            ),
+            Some(0.0),
+            "without splitting, the space is part of the fuzzy needle"
+        );
+    }
+
+    #[test]
+    fn word_splitting_parses_operators() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = words("^fire fox$");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let matching = fields(&[("Firefox", 1.0)]);
+        let non_prefix = fields(&[("Mozilla Firefox", 1.0)]);
+
+        let matching_score = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &matching,
+            &mut haystack_buf,
+            10,
+            0.0,
+        )
+        .unwrap();
+        let non_prefix_score = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &non_prefix,
+            &mut haystack_buf,
+            10,
+            0.0,
+        )
+        .unwrap();
+        assert!(matching_score > 0.0);
+        assert_eq!(non_prefix_score, 0.0);
+    }
+
+    #[test]
+    fn word_splitting_escaped_space_stays_one_token() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let escaped = words(r"fire\ fox");
+        let split = words("fire fox");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let fields = fields(&[("Firefox", 1.0)]);
+
+        assert_eq!(
+            score_fields(
+                &mut fuzzy_matcher,
+                &escaped,
+                &fields,
+                &mut haystack_buf,
+                9,
+                0.0,
+            ),
+            Some(0.0),
+            r"an escaped space keeps fire\ fox as one needle"
+        );
+        assert!(
+            score_fields(
+                &mut fuzzy_matcher,
+                &split,
+                &fields,
+                &mut haystack_buf,
+                8,
+                0.0,
+            )
+            .unwrap()
+                > 0.0
+        );
+    }
+
+    #[test]
+    fn base_scoring_can_split_query_words() {
+        let config = ScoringConfig {
+            split_query_words: true,
+            short_field_bonus: 0.0,
+            ..Default::default()
+        };
+        let mut bs = BaseScorer::new(&config);
+        let groups = vec![group(
+            "fire fox",
+            vec![
+                crate::engine::provider::entry("both", "Firefox")
+                    .match_fields(fields(&[("Firefox", 1.0)])),
+                crate::engine::provider::entry("one", "Firebird")
+                    .match_fields(fields(&[("Firebird", 1.0)])),
+            ],
+        )];
+
+        let annotations = bs.base_scoring(&groups);
+        assert_eq!(annotations.len(), 2, "base scoring does not filter");
+        let score_of = |id: &str| {
+            annotations
+                .iter()
+                .find(|a| a.resolve(&groups).id == id)
+                .unwrap()
+                .base_score
+        };
+        assert_eq!(score_of("both"), 1.0, "the entry matching all words scores");
+        assert_eq!(score_of("one"), 0.0, "a missing word must not match");
     }
 
     fn ranked(rank: Rank) -> crate::engine::provider::Entry {
@@ -296,6 +653,43 @@ mod tests {
             provider_id: "p".to_string(),
             entries: entries.into(),
         }
+    }
+
+    /// With max-of-fields, weights still separate equally good matches: a
+    /// higher-weighted exact match beats an otherwise identical lower-weighted
+    /// one.
+    #[test]
+    fn weighted_max_lets_the_higher_weighted_field_win() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = atom("snowman");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        // ☃️: exact name, long shortcode. ⛄: long name, exact shortcode.
+        let name_match = fields(&[("snowman", 1.0), ("snowman_with_snow", 1.3), ("2603", 0.6)]);
+        let shortcode_match = fields(&[
+            ("snowman without snow", 1.0),
+            ("snowman", 1.3),
+            ("26c4", 0.6),
+        ]);
+
+        let a = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &name_match,
+            &mut haystack_buf,
+            7,
+            6.0,
+        )
+        .unwrap();
+        let b = score_fields(
+            &mut fuzzy_matcher,
+            &needle,
+            &shortcode_match,
+            &mut haystack_buf,
+            7,
+            6.0,
+        )
+        .unwrap();
+        assert!(b > a, "weighted shortcode should win: {a} vs {b}");
     }
 
     #[test]
