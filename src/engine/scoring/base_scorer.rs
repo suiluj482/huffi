@@ -160,25 +160,35 @@ fn normalize_in_place(fuzzy: &mut [EntryAnnotation]) {
 fn score(
     fuzzy_matcher: &mut nucleo::Matcher,
     needle: &dyn ScoredPattern,
-    field: &str,
+    field: &MatchField,
     haystack_buf: &mut Vec<char>,
-) -> Option<u32> {
-    let haystack = nucleo::Utf32Str::new(field, haystack_buf);
-    needle.score(fuzzy_matcher, haystack)
+    query_len: usize,
+    short_field_bonus: f64,
+) -> Option<f64> {
+    if field.weight == 0.0 {
+        return None;
+    }
+
+    let haystack = nucleo::Utf32Str::new(&field.text, haystack_buf);
+    let raw = needle.score(fuzzy_matcher, haystack)? as f64;
+    let excess = field.text.chars().count().saturating_sub(query_len);
+    let bonus = (short_field_bonus - excess as f64).max(0.0);
+    Some((raw + bonus) * field.weight as f64)
 }
 
-/// Score all match fields of one entry and return their weighted average.
+/// Score all match fields of one entry and return the best one.
 ///
-/// `short_field_bonus` mildly favors entries with a match field whose length
-/// is close to the query: the shortest matching field gets the full bonus
-/// when it is no longer than the query, loses one point per extra character,
-/// and gets nothing once it is longer by that many characters. Non-matching
-/// fields are never rewarded.
+/// Each field is scored independently: a length bonus is added to its nucleo
+/// score, and the sum is weighted. The entry takes the maximum across its
+/// fields rather than an average, so a non-matching field cannot dilute a
+/// strong match.
 ///
-/// The bonus is added once per entry, after the weighted average, rather than
-/// to each field before weighting. Otherwise a field's weight would amplify
-/// the preference — e.g. an exact shortcode match would outrank an exact name
-/// match purely because shortcodes are weighted higher.
+/// `short_field_bonus` mildly favors matches whose field is close to the query
+/// length: the bonus is full when the field is no longer than the query, loses
+/// one point per extra character, and gets nothing once it is longer by that
+/// many characters. It is part of the fuzzy score, so the field's weight
+/// applies to it as well. Non-matching and zero-weight fields are never
+/// rewarded.
 fn score_fields(
     fuzzy_matcher: &mut nucleo::Matcher,
     needle: &dyn ScoredPattern,
@@ -191,29 +201,31 @@ fn score_fields(
         return None;
     }
 
-    let mut total = 0.0;
-    let mut weight_sum = 0.0;
-    let mut best_bonus: f64 = 0.0;
+    let mut best: Option<f64> = None;
+    let mut scored_field = false;
 
     for field in fields {
-        let w = field.weight as f64;
-        if w == 0.0 {
+        if field.weight == 0.0 {
             continue;
         }
-        weight_sum += w;
-        if let Some(s) = score(fuzzy_matcher, needle, &field.text, haystack_buf) {
-            total += s as f64 * w;
-            let excess = field.text.chars().count().saturating_sub(query_len);
-            let bonus = (short_field_bonus - excess as f64).max(0.0);
-            best_bonus = best_bonus.max(bonus);
+        scored_field = true;
+        if let Some(value) = score(
+            fuzzy_matcher,
+            needle,
+            field,
+            haystack_buf,
+            query_len,
+            short_field_bonus,
+        ) {
+            best = Some(best.map_or(value, |current| current.max(value)));
         }
     }
 
-    if weight_sum == 0.0 {
+    if !scored_field {
         return None;
     }
 
-    Some(total / weight_sum + best_bonus)
+    Some(best.unwrap_or(0.0))
 }
 
 #[cfg(test)]
@@ -312,17 +324,36 @@ mod tests {
     }
 
     #[test]
-    fn score_fields_weighted_average() {
+    fn score_fields_uses_the_best_field_not_an_average() {
         let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
         let needle = atom("fi");
         let mut haystack_buf: Vec<char> = Vec::new();
-        let fields_a = fields(&[("Firefox", 1.0), ("Unrelated", 1.0)]);
-        let fields_b = fields(&[("Firefox", 1.0), ("Fireshot", 1.0)]);
-        let score_a =
-            score_fields_plain(&mut fuzzy_matcher, &needle, &fields_a, &mut haystack_buf).unwrap();
-        let score_b =
-            score_fields_plain(&mut fuzzy_matcher, &needle, &fields_b, &mut haystack_buf).unwrap();
-        assert!(score_b > score_a);
+        let with_non_match = fields(&[("Firefox", 1.0), ("Unrelated", 1.0)]);
+        let alone = fields(&[("Firefox", 1.0)]);
+        assert_eq!(
+            score_fields_plain(
+                &mut fuzzy_matcher,
+                &needle,
+                &with_non_match,
+                &mut haystack_buf
+            ),
+            score_fields_plain(&mut fuzzy_matcher, &needle, &alone, &mut haystack_buf),
+            "a non-matching field must not dilute the best match"
+        );
+    }
+
+    #[test]
+    fn score_fields_weights_the_raw_score() {
+        let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
+        let needle = atom("fi");
+        let mut haystack_buf: Vec<char> = Vec::new();
+        let light = fields(&[("Firefox", 0.5)]);
+        let heavy = fields(&[("Firefox", 1.5)]);
+        assert!(
+            score_fields_plain(&mut fuzzy_matcher, &needle, &heavy, &mut haystack_buf).unwrap()
+                > score_fields_plain(&mut fuzzy_matcher, &needle, &light, &mut haystack_buf)
+                    .unwrap()
+        );
     }
 
     #[test]
@@ -624,11 +655,11 @@ mod tests {
         }
     }
 
-    /// Two rows with one exact field each were tied before the bonus. A
-    /// heavier field must not turn that tie into a win: the preference is for
-    /// short fields, not for short fields that happen to be weighted higher.
+    /// With max-of-fields, weights still separate equally good matches: a
+    /// higher-weighted exact match beats an otherwise identical lower-weighted
+    /// one.
     #[test]
-    fn short_field_bonus_is_independent_of_field_weight() {
+    fn weighted_max_lets_the_higher_weighted_field_win() {
         let mut fuzzy_matcher = nucleo::Matcher::new(nucleo::Config::DEFAULT);
         let needle = atom("snowman");
         let mut haystack_buf: Vec<char> = Vec::new();
@@ -658,7 +689,7 @@ mod tests {
             6.0,
         )
         .unwrap();
-        assert_eq!(a, b, "{a} vs {b}");
+        assert!(b > a, "weighted shortcode should win: {a} vs {b}");
     }
 
     #[test]

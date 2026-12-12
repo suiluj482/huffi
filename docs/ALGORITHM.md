@@ -150,16 +150,20 @@ consecutive-character and word-boundary bonus scoring with gap penalties.
 
 nucleo's gap penalties already give a soft preference to matches with fewer
 gaps. It does not, however, reward a shorter match field: once a match is
-found, trailing text is largely irrelevant to the score. To break ties in
-favor of tighter labels, an entry receives a small bonus
-(`short_field_bonus`, default 6 points) based on its shortest *matching* field.
-The bonus is full when that field is no longer than the query, loses one point
-per character it exceeds the query, and is zero once it is longer by that many
-characters. It is added once to the weighted average, independent of field
-weights: a heavily weighted field must not amplify the preference. The bonus
-applies to [`Rank::MatchFields`](../src/engine/provider/mod.rs) entries only,
-before the global fuzzy-score normalization, so provider-supplied
-`Rank::Score` entries are unaffected.
+found, trailing text is largely irrelevant to the score. Each field is
+therefore scored on its own: a small length bonus (`short_field_bonus`,
+default 6 points) is added to its nucleo score, and the sum is multiplied by
+the field's weight. The entry then takes the maximum across its fields rather
+than a weighted average, so a non-matching field cannot dilute a strong match —
+for example, nixpkgs' `dig` attribute has the pname `bind`, and the
+non-matching pname must not hide the exact attrpath match. The bonus is full
+when the field is no longer than the query, loses one point per character it
+exceeds the query, and is zero once it is longer by that many characters. It is
+part of the fuzzy score, so the field's weight applies to it as well.
+Zero-weight fields are skipped. The rule applies to
+[`Rank::MatchFields`](../src/engine/provider/mod.rs) entries only, before the
+global fuzzy-score normalization, so provider-supplied `Rank::Score` entries
+are unaffected.
 
 By default the whole query is one fuzzy needle, spaces included. With
 `split_query_words = true`, the query is parsed into separate words which are

@@ -157,6 +157,12 @@ impl CharactersBuilder {
         let code_points: Vec<String> = display.chars().map(|c| format!("{:x}", c as u32)).collect();
         let id = format!("unicode-{}", code_points.join("-"));
 
+        // The title is the token a person types for this character. An emoji
+        // is titled by its primary shortcode, so the row that wins a query is
+        // the row whose title already says why it matched; any other character
+        // keeps its Unicode name.
+        let title = shortcodes.first().cloned().unwrap_or_else(|| name.clone());
+
         // The text is handed over as Unicode spells it: the engine's matcher
         // normalizes case on both sides, and every alias gets a field of its
         // own so that every spelling a person might type reaches the emoji.
@@ -187,7 +193,7 @@ impl CharactersBuilder {
         let code_point = format!("u+{:x}", ch as u32);
 
         self.rows.push(
-            entry(id.clone(), name.clone())
+            entry(id.clone(), title)
                 .subtitle(code_point.clone())
                 .icon_glyph(display.clone())
                 .clipboard(display)
@@ -462,13 +468,13 @@ mod tests {
     fn a_code_point_query_answers_with_that_character() {
         let mut provider = provider();
         let snowman = query(&mut provider, "2603");
-        assert_eq!(titles(&snowman), vec!["snowman"]);
+        assert_eq!(titles(&snowman), vec!["snowman_with_snow"]);
         assert_eq!(glyphs(&snowman), vec!["☃️"]);
         let grin = query(&mut provider, "u+1f600");
-        assert_eq!(titles(&grin), vec!["grinning face"]);
+        assert_eq!(titles(&grin), vec!["grinning"]);
         assert_eq!(glyphs(&grin), vec!["😀"]);
         let grin_upper = query(&mut provider, "U+1F600");
-        assert_eq!(titles(&grin_upper), vec!["grinning face"]);
+        assert_eq!(titles(&grin_upper), vec!["grinning"]);
         assert_eq!(glyphs(&grin_upper), vec!["😀"]);
     }
 
@@ -490,10 +496,10 @@ mod tests {
     }
 
     #[test]
-    fn a_code_point_hit_is_scored_and_suggests_the_name() {
+    fn a_code_point_hit_is_scored_and_suggests_the_title() {
         let rows = query(&mut provider(), "2603");
         assert!(matches!(rows[0].rank, Rank::Score(_)));
-        assert_eq!(suggestion(&rows[0]), "snowman");
+        assert_eq!(suggestion(&rows[0]), "snowman_with_snow");
     }
 
     #[test]
@@ -549,7 +555,7 @@ mod tests {
         };
         assert_eq!(value, "2603");
         assert_eq!(glyphs(&rows), vec!["☃️"], "the character is still shown");
-        assert_eq!(suggestion(&rows[0]), "snowman");
+        assert_eq!(suggestion(&rows[0]), "snowman_with_snow");
     }
 
     /// The mirror image: a row found by name pastes the character and offers
@@ -644,8 +650,17 @@ mod tests {
     #[test]
     fn a_row_matches_its_name_and_every_shortcode() {
         let row = row_for(characters(), '😀');
-        assert_eq!(row.title, "grinning face");
+        assert_eq!(row.title, "grinning");
         assert_eq!(field_texts(row), vec!["grinning face", "grinning", "1f600"]);
+    }
+
+    /// The row's title is the token a person types, so a query always lists a
+    /// row whose visible text explains the match.
+    #[test]
+    fn an_emoji_is_titled_by_its_primary_shortcode() {
+        assert_eq!(row_for(characters(), '☃').title, "snowman_with_snow");
+        assert_eq!(row_for(characters(), '⛄').title, "snowman");
+        assert_eq!(row_for(characters(), '🐝').title, "bee");
     }
 
     /// The engine's matcher normalizes case on both sides, so the rows carry
